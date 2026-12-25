@@ -31,6 +31,8 @@ jobs:
         run: sim/keyboard/run.sh
       - name: Game speed
         run: sim/speed/run.sh
+      - name: Y/C colour
+        run: sim/yc/run.sh
 
   build:
     name: Quartus 21.1 + timing

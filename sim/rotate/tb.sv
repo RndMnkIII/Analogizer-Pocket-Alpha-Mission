@@ -13,7 +13,7 @@ module tb;
         pat = 12'((r * 263 + c * 101 + (r >> 4) * 7) & 'hFFF);
     endfunction
 
-    reg enable = 1, ccw = 0;
+    reg enable = 1, ccw = 0, smooth = 0;
     reg [1:0] mode = 1;
     always @(posedge clk) begin
         div <= (div == 7) ? 0 : div + 1;
@@ -31,20 +31,26 @@ module tb;
     end
 
     wire active, ce, hs, vs, cs, hb, vb;
-    wire [11:0] rgb;
+    wire [11:0] rgb, rgb_b;
+    wire [1:0] mix;
     wire [21:16] a0, a1;
     wire [15:0] dq0, dq1;
     wire adv0, ce0, oe0, we0, adv1, ce1, oe1, we1;
 
-    am_rotate dut (.clk(clk), .enable(enable), .ccw(ccw), .mode(mode),
+    am_rotate dut (.clk(clk), .enable(enable), .ccw(ccw), .mode(mode), .smooth(smooth),
         .in_ce(in_ce), .in_rgb(in_rgb), .in_hs(in_hs), .in_hb(in_hb), .in_vb(in_vb),
-        .out_active(active), .out_ce(ce), .out_rgb(rgb), .out_hs(hs), .out_vs(vs), .out_cs(cs),
+        .out_active(active), .out_ce(ce), .out_rgb(rgb), .out_rgb_b(rgb_b), .out_mix(mix), .out_hs(hs), .out_vs(vs), .out_cs(cs),
         .out_hb(hb), .out_vb(vb),
         .cram0_a(a0), .cram0_dq(dq0), .cram0_adv_n(adv0), .cram0_ce_n(ce0), .cram0_oe_n(oe0), .cram0_we_n(we0),
         .cram1_a(a1), .cram1_dq(dq1), .cram1_adv_n(adv1), .cram1_ce_n(ce1), .cram1_oe_n(oe1), .cram1_we_n(we1));
 
     psram_model m0 (.a(a0), .dq(dq0), .adv_n(adv0), .ce_n(ce0), .oe_n(oe0), .we_n(we0));
     psram_model m1 (.a(a1), .dq(dq1), .adv_n(adv1), .ce_n(ce1), .oe_n(oe1), .we_n(we1));
+
+    reg [7:0] ma = 0, mb = 0;
+    reg [1:0] mw = 0;
+    wire [7:0] my;
+    ikari_mix mixer (.a(ma), .b(mb), .mix(mw), .y(my));
 
     integer errors = 0, nmsg = 0;
     task fail(input string s, input integer got, input integer want);
@@ -103,17 +109,21 @@ module tb;
         if (hb) ox <= 0;
         else if (ce) begin
             if (active && checking) begin : check
-                integer ix, col, row, line, iw, dw; reg [11:0] e;
+                integer ix, col, row, line, iw, dw, wm; reg [11:0] e, eb;
                 iw = mode == 2 ? 374 : 378; dw = mode == 0 ? 688 : mode == 1 ? 697 : 664;
                 ix = ox - (dw - iw) / 2;
                 line = mode == 0 ? 2 * oy + odd : oy;
-                e = 0;
+                e = 0; eb = 0; wm = 0;
                 if (ix >= 0 && ix < iw) begin
                     col = (ix * 216) / iw; row = (line * 3) / 5;
                     e = ccw ? pat(287 - row, col) : pat(row, 215 - col);
+                    wm = !smooth ? 0 : (line * 3) % 5 == 3 ? 1 : (line * 3) % 5 == 4 ? 2 : 0;
+                    if (wm != 0) eb = ccw ? pat(286 - row, col) : pat(row + 1, 215 - col);
                 end
                 checked = checked + 1;
                 if (rgb !== e) fail("pixel", rgb, e);
+                if (mix !== 2'(wm)) fail("filter weight", mix, wm);
+                if (wm != 0 && rgb_b !== eb) fail("pixel below", rgb_b, eb);
             end
             ox <= ox + 1;
         end
@@ -173,7 +183,7 @@ module tb;
             if (mode == 2 && !near_(vs_w, 2 * 1661, 4)) fail("vsync width", vs_w, 2 * 1661);
             if (mode == 0 && !near_(vs_w, 3 * 3322, 6)) fail("vsync width", vs_w, 3 * 3322);
             if (checked - c0 < want) fail("pixels checked", checked - c0, want);
-            $display("mode %0d %s: %0d pixels, %0d sync pulses, %0d errors", p_mode, p_ccw ? "ccw" : "cw ",
+            $display("mode %0d %s %s: %0d pixels, %0d sync pulses, %0d errors", p_mode, p_ccw ? "ccw" : "cw ", smooth ? "smooth" : "sharp ",
                      checked - c0, np, errors - e0);
         end
     endtask
@@ -185,6 +195,19 @@ module tb;
         run(2, 1, 3, 664*480*2);
         run(0, 0, 6, 688*240*4);
         run(0, 1, 6, 688*240*4);
+        smooth = 1;
+        run(1, 0, 3, 697*480*2);
+        run(1, 1, 3, 697*480*2);
+        run(2, 0, 3, 664*480*2);
+        run(0, 0, 6, 688*240*4);
+        run(0, 1, 6, 688*240*4);
+        // the filter arithmetic, all inputs
+        for (int a = 0; a < 256; a++)
+            for (int b = 0; b < 256; b++)
+                for (int w = 0; w < 3; w++) begin
+                    ma = 8'(a); mb = 8'(b); mw = 2'(w); #1;
+                    if (my !== 8'(((3 - w) * a + w * b) / 3)) fail("mix", my, ((3 - w) * a + w * b) / 3);
+                end
         enable = 0; repeat (10) @(posedge clk);
         if (active) fail("active while disabled", 1, 0);
         $display("%s", errors ? "FAIL" : "PASS");

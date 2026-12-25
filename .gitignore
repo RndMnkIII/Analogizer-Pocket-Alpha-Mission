@@ -68,3 +68,5 @@ cr_ie_info.json
 /.build/
 obj_dir/
 build.log
+c.txt
+__pycache__/

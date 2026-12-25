@@ -4,6 +4,7 @@
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "core_top.sv"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "am_speed.sv"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "am_rotate.sv"]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "am_yc.sv"]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) "am_keyboard.sv"]
 set_global_assignment -name VERILOG_FILE       [file join $::quartus(qip_path) "pll_cfg/altera_pll_reconfig_top.v"]
 set_global_assignment -name VERILOG_FILE       [file join $::quartus(qip_path) "pll_cfg/altera_pll_reconfig_core.v"]

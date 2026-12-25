@@ -44,11 +44,6 @@
 module analogizer_layer #(
     parameter integer MASTER_CLK_FREQ  = 48_000_000,  // clk_vid frequency in Hz
     parameter integer LINE_LENGTH      = 320,         // visible pixels per line (scandoubler)
-    parameter [39:0]  NTSC_PHASE_INC   = 40'd0,       // round(315e6/88 * 2^40 / MASTER_CLK_FREQ)
-    parameter [39:0]  PAL_PHASE_INC    = 40'd0,       // round(4433618.75 * 2^40 / MASTER_CLK_FREQ)
-    parameter [39:0]  NTSC_PHASE_INC_ALT = NTSC_PHASE_INC,  // used while alt_clk
-    parameter [39:0]  PAL_PHASE_INC_ALT  = PAL_PHASE_INC,
-    parameter [26:0]  COLORBURST_RANGE = {7'd40, 10'd200, 10'd240}, // {start, NTSC end, PAL end} in clk_vid cycles
     parameter [15:0]  CONFIG_SLOT_ID   = 16'd10,      // data.json id of analogizer.bin
     parameter [7:0]   CONFIG_ADDR      = 8'hF7,       // data.json address 0xF7000000
     parameter integer N64_PADS         = 2,           // N64 pads (SNAC type 0x15) the core polls: 1..4 (ports above it are left alone)
@@ -106,7 +101,9 @@ module analogizer_layer #(
 
     output wire        pocket_blank_screen,   // clk_vid domain, quasi-static: blank the Pocket LCD
 
-    input  wire        alt_clk,               // clk_vid runs at its other frequency (quasi-static)
+    // Y/C encoder settings for the clk_vid in use (quasi-static), as video_type says
+    input  wire [39:0] yc_phase_inc,          // subcarrier / clk_vid * 2^40
+    input  wire [26:0] yc_burst,              // {start, NTSC end, PAL end} in clk_vid cycles after hsync
 
     // ------------------------------------------- rotated video (clk_vid)
     output wire [3:0]  video_type,            // Analogizer video type in use
@@ -200,7 +197,7 @@ assign slot_ok       = cfg_slot ? slot_req : core_slot_ok;
 assign bridge_rd_hit = (bridge_addr[31:24] == CONFIG_ADDR);
 
 // ---------------------------------------------------------------------------
-// Analogizer settings and Y/C subcarrier selection (clk_vid)
+// Analogizer settings (clk_vid)
 // ---------------------------------------------------------------------------
 wire       analogizer_ena;
 wire [4:0] snac_game_cont_type;
@@ -209,10 +206,6 @@ wire [3:0] analogizer_video_type;
 wire       pocket_blank_screen_vid;
 
 wire       pal_flag = (analogizer_video_type == 4'h4);
-reg [39:0] chroma_phase_inc = 40'd0;
-always @(posedge clk_vid) chroma_phase_inc <= pal_flag ? (alt_clk ? PAL_PHASE_INC_ALT : PAL_PHASE_INC)
-                                                         : (alt_clk ? NTSC_PHASE_INC_ALT : NTSC_PHASE_INC);
-
 assign pocket_blank_screen = pocket_blank_screen_vid & analogizer_ena;
 assign video_type = analogizer_video_type;
 assign kbd_ena = analogizer_ena && snac_game_cont_type >= 5'hC && snac_game_cont_type <= 5'hF;
@@ -287,8 +280,8 @@ openFPGA_Pocket_Analogizer #(
     .pocket_blank_screen_out   ( pocket_blank_screen_vid ),
     .analogizer_osd_out        (                       ),
     // Y/C encoder
-    .CHROMA_PHASE_INC          ( chroma_phase_inc      ),
-    .COLORBURST_RANGE          ( COLORBURST_RANGE      ),
+    .CHROMA_PHASE_INC          ( yc_phase_inc          ),
+    .COLORBURST_RANGE          ( yc_burst              ),
     .CHROMA_ADD                ( 5'd0                  ),
     .CHROMA_MUL                ( 5'd0                  ),
     .PALFLAG                   ( pal_flag              ),

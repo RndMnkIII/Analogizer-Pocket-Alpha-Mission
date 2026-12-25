@@ -3,7 +3,9 @@
 // Author: @RndMnkIII
 //
 // Turns the 288x216 raster into a rotated 480-line one: 216x288 scaled by 5/3 to the full
-// height, centred, black at both sides. Every output frame has standard timing:
+// height, centred, black at both sides. With smooth = 1 a line that covers two source
+// rows gets both of them (out_rgb, out_rgb_b and their weight out_mix, see ikari_mix);
+// with smooth = 0 it shows one row (nearest neighbour). Every output frame has standard timing:
 //   mode 0  480i NTSC (SMPTE 170M): 525 lines in two fields, equalising pulses, serrated
 //           vertical sync, half line offset          (RGBS and YPbPr on a 15 kHz CRT)
 //   mode 1  480p (CEA-770.2): 525 lines, 6 lines of serrated vertical sync (YPbPr)
@@ -19,6 +21,7 @@ module am_rotate (
     input  wire        enable,           // rotate the Analogizer output
     input  wire        ccw,              // 0: 90 clockwise, 1: counter-clockwise
     input  wire [1:0]  mode,             // 0: 480i, 1: 480p, 2: VGA 640x480
+    input  wire        smooth,           // vertical filter
 
     // game raster, one pixel per in_ce
     input  wire        in_ce,
@@ -31,6 +34,8 @@ module am_rotate (
     output reg         out_active = 1'b0,
     output wire        out_ce,
     output reg  [11:0] out_rgb = 12'd0,
+    output reg  [11:0] out_rgb_b = 12'd0,  // the row below
+    output reg  [1:0]  out_mix = 2'd0,     // 0: out_rgb, 1: 2/3 + 1/3 of b, 2: 1/3 + 2/3 of b
     output reg         out_hs = 1'b0,    // VGA: active low
     output reg         out_vs = 1'b0,    // VGA: active low
     output reg         out_cs = 1'b1,    // composite sync, low = sync
@@ -109,6 +114,7 @@ module am_rotate (
     reg        wbank = 1'b0;
     reg [1:0]  frames = 2'd0;
     reg [1:0]  mode_q = 2'd1;
+    reg        smooth_q = 1'b0;
 
     wire       il_q = mode_q == 2'd0;
     wire       vga = mode_q == 2'd2;
@@ -133,6 +139,7 @@ module am_rotate (
             wbank   <= ~wbank;
             ccw_q   <= ccw;
             mode_q  <= mode;
+            smooth_q <= smooth;
             tick    <= 10'd0;
             tcnt    <= 13'd0;
             if (!enable || changed) frames <= 2'd0;
@@ -190,24 +197,39 @@ module am_rotate (
     wire [9:0] v_count = il_q ? 10'd240 : 10'd480;
 
     // ---------------------------------------------------------- row prefetch
-    // Every line shows the row read during the previous one and reads the next one.
+    // While a line is shown, the rows the next one needs are read into the line buffers.
     wire       v_active = vline >= v_first && vline < v_first + v_count;
     wire       v_prefetch = vline >= v_first - 10'd1 && vline < v_first + v_count - 10'd1;
     wire       rbank = ~wbank;
+    wire       first_line = vline == v_first - 10'd1;
 
-    // row = picture line * 3 / 5; an interlaced field has every other picture line
+    // A picture line starts at source position line * 3 / 5 (row + nfrac / 5) and is 3/5 of
+    // a row high; an interlaced field has every other picture line.
     reg [8:0]  nrow = 9'd0;              // row of the next line
     reg [3:0]  nfrac = 4'd0;
     wire [3:0] fsum = nfrac + (il_q ? 4'd6 : 4'd3);
     wire [1:0] fadv = fsum >= 4'd10 ? 2'd2 : fsum >= 4'd5 ? 2'd1 : 2'd0;
     wire [3:0] frem = fsum - (fadv == 2'd2 ? 4'd10 : fadv == 2'd1 ? 4'd5 : 4'd0);
 
-    reg        fetch = 1'b0;             // reading a row
-    reg        fetch_buf = 1'b0;
-    reg        show_buf = 1'b1;
-    reg [8:0]  fetch_row;
+    wire [8:0] lrow  = first_line ? 9'd0 : nrow + fadv;
+    wire [3:0] lfrac = first_line ? ((il_q && field) ? 4'd3 : 4'd0) : frem;
+    // above 2/5 the line reaches into the row below: 2/3 + 1/3 (3/5) or 1/3 + 2/3 (4/5)
+    wire [1:0] lmix  = !smooth_q ? 2'd0 : lfrac == 4'd3 ? 2'd1 : lfrac == 4'd4 ? 2'd2 : 2'd0;
+    wire [8:0] ltop  = lmix != 2'd0 ? lrow + 9'd1 : lrow;       // last row needed
+
+    reg [8:0]  loaded = 9'd0;            // first row of the frame not read yet
+    wire [8:0] have = first_line ? 9'd0 : loaded;
+    wire [8:0] lfrom = have > lrow ? have : lrow;               // first row to read
+
+    reg        fetch = 1'b0;             // reading rows
+    reg [8:0]  fetch_row, fetch_last;
     reg [7:0]  fetch_col;
     reg        rd_kick = 1'b0;
+
+    reg [8:0]  pend_row = 9'd0;          // of the line being read ahead
+    reg [1:0]  pend_mix = 2'd0;
+    reg [1:0]  show_row = 2'd0;          // of the line being shown (low bits)
+    reg [1:0]  show_mix = 2'd0;
 
     wire       done0, done1;
     wire [15:0] q0, q1;
@@ -215,39 +237,55 @@ module am_rotate (
     wire [15:0] rd_q = rbank ? q1 : q0;
 
     // the next read starts in the cycle the previous one ends: 216 x 7 clocks per row
-    wire       rd_more = fetch && rd_done && fetch_col != 8'd215;
+    wire       row_end = fetch_col == 8'd215;
+    wire       rd_more = fetch && rd_done && !(row_end && fetch_row == fetch_last);
     wire       rd_start = rd_kick | rd_more;
-    wire [7:0] rd_col = rd_more ? fetch_col + 8'd1 : fetch_col;
+    wire [7:0] rd_col = !rd_more ? fetch_col : row_end ? 8'd0 : fetch_col + 8'd1;
+    wire [8:0] rd_row = rd_more && row_end ? fetch_row + 9'd1 : fetch_row;
 
-    (* ramstyle = "MLAB, no_rw_check" *)   // no free M10K block in this core
-    reg [11:0] linebuf [0:511];          // two rows of 256
+    // four rows, even and odd ones apart so a row and the one below are read together
+    (* ramstyle = "MLAB, no_rw_check" *) reg [11:0] lb_even [0:511];   // no free M10K block
+    (* ramstyle = "MLAB, no_rw_check" *) reg [11:0] lb_odd  [0:511];   // in this core
     reg [7:0]  col = 8'd0;
-    reg [11:0] pixel;
+    reg [11:0] q_even, q_odd;
+    wire       we = fetch && rd_done;
+    wire [1:0] even_row = show_row + {1'b0, show_row[0]};       // show_row or the next one
+    wire [1:0] odd_row  = show_row | 2'd1;
+
+    always @(posedge clk) begin
+        if (we && !fetch_row[0]) lb_even[{fetch_row[1], fetch_col}] <= rd_q[11:0];
+        q_even <= lb_even[{even_row[1], col}];
+    end
+    always @(posedge clk) begin
+        if (we && fetch_row[0]) lb_odd[{fetch_row[1], fetch_col}] <= rd_q[11:0];
+        q_odd <= lb_odd[{odd_row[1], col}];
+    end
+
+    wire [11:0] pix_a = show_row[0] ? q_odd : q_even;
+    wire [11:0] pix_b = show_row[0] ? q_even : q_odd;
 
     always @(posedge clk) begin
         rd_kick <= 1'b0;
-        if (fetch && rd_done) begin
-            linebuf[{fetch_buf, fetch_col}] <= rd_q[11:0];
-            if (fetch_col == 8'd215) fetch <= 1'b0;
-            else fetch_col <= fetch_col + 8'd1;
+        if (we) begin
+            if (rd_more) begin fetch_col <= rd_col; fetch_row <= rd_row; end
+            else fetch <= 1'b0;
         end
         if (new_line) begin
-            show_buf  <= fetch_buf;
+            show_row <= pend_row[1:0];
+            show_mix <= pend_mix;
             if (v_prefetch) begin
-                fetch <= 1'b1; rd_kick <= 1'b1; fetch_col <= 8'd0;
-                fetch_buf <= ~fetch_buf;
-                if (vline == v_first - 10'd1) begin   // first line of the picture
-                    fetch_row <= 9'd0;                // field 1 starts on picture line 1
-                    nrow  <= 9'd0;
-                    nfrac <= (il_q && field) ? 4'd3 : 4'd0;
-                end else begin
-                    fetch_row <= nrow + fadv;
-                    nrow  <= nrow + fadv;
-                    nfrac <= frem;
+                nrow  <= lrow;
+                nfrac <= lfrac;
+                pend_row <= lrow;
+                pend_mix <= lmix;
+                loaded <= have;
+                if (ltop >= lfrom) begin
+                    fetch <= 1'b1; rd_kick <= 1'b1;
+                    fetch_col <= 8'd0; fetch_row <= lfrom; fetch_last <= ltop;
+                    loaded <= ltop + 9'd1;
                 end
             end
         end
-        pixel <= linebuf[{show_buf, col}];
     end
 
     // ---------------------------------------------------------------- output
@@ -263,8 +301,10 @@ module am_rotate (
             else acc <= acc + 10'd216;
             img <= img_next;
             de  <= v_active && h >= de_h && h < de_h + de_w;
-            // one tick later: the pixel is out of the line buffer
-            out_rgb <= img ? pixel : 12'd0;
+            // one tick later: the pixels are out of the line buffers
+            out_rgb   <= img ? pix_a : 12'd0;
+            out_rgb_b <= img ? pix_b : 12'd0;
+            out_mix   <= img ? show_mix : 2'd0;
             out_hb  <= ~de;
             out_vb  <= ~de;
         end
@@ -274,17 +314,30 @@ module am_rotate (
     ikari_psram ram0 (
         .clk(clk),
         .start(wbank ? rd_start : wr_start), .write(~wbank),
-        .addr(wbank ? {fetch_row, rd_col} : wr_addr), .wdata({4'd0, wr_data}),
+        .addr(wbank ? {rd_row, rd_col} : wr_addr), .wdata({4'd0, wr_data}),
         .done(done0), .rdata(q0),
         .a(cram0_a), .dq(cram0_dq), .adv_n(cram0_adv_n), .ce_n(cram0_ce_n), .oe_n(cram0_oe_n), .we_n(cram0_we_n)
     );
     ikari_psram ram1 (
         .clk(clk),
         .start(wbank ? wr_start : rd_start), .write(wbank),
-        .addr(wbank ? wr_addr : {fetch_row, rd_col}), .wdata({4'd0, wr_data}),
+        .addr(wbank ? wr_addr : {rd_row, rd_col}), .wdata({4'd0, wr_data}),
         .done(done1), .rdata(q1),
         .a(cram1_a), .dq(cram1_dq), .adv_n(cram1_adv_n), .ce_n(cram1_ce_n), .oe_n(cram1_oe_n), .we_n(cram1_we_n)
     );
+endmodule
+
+// One colour channel of the vertical filter: a, 2/3 a + 1/3 b or 1/3 a + 2/3 b.
+module ikari_mix (
+    input  wire [7:0] a,
+    input  wire [7:0] b,
+    input  wire [1:0] mix,
+    output wire [7:0] y
+);
+    wire [9:0] sum = mix == 2'd1 ? {1'b0, a, 1'b0} + b :
+                     mix == 2'd2 ? {1'b0, b, 1'b0} + a : {1'b0, a, 1'b0} + a;
+    wire [19:0] div3 = sum * 10'd683;                    // / 3, exact when a == b
+    assign y = div3[18:11];
 endmodule
 
 // Cellular PSRAM in asynchronous mode (multiplexed address / data), one 16-bit access.

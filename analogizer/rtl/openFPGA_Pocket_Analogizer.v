@@ -461,11 +461,11 @@ end
 		.MULFLAG(CHROMA_MUL),
 		.CHRADD(CHROMA_ADD),
 		.CHRMUL(CHROMA_MUL),	
-		.hsync(HS),
-		.vsync(VS),
-		.csync(ANALOGIZER_CSYNC),
+		.hsync(i_rot_sel ? i_rot_hs : HS),      // the rotated picture is 480i, also in Y/C
+		.vsync(i_rot_sel ? i_rot_vs : VS),
+		.csync(OUT_CSYNC),
 		.dout(yc_o),
-		.din({R_fix, G_fix, B_fix}), //24bits input
+		.din(i_rot_sel ? i_rot_rgb & {24{i_rot_de}} : {R_fix, G_fix, B_fix}), //24bits input
 		.hsync_o(),
 		.vsync_o(),
 		.csync_o(yc_cs) //24bits output

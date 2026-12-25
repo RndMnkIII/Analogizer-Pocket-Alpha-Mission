@@ -1,12 +1,11 @@
-Alpha Mission / ASO / Arian Mission for Analogue Pocket with Analogizer, version 1.2.
+Alpha Mission / ASO / Arian Mission for Analogue Pocket with Analogizer, version 1.3.
 
-- Analogizer layer v1.4: settings come from `analogizer.bin` (made with the Analogizer Toolbox).
-- SNAC controllers: DB15, NES, SNES, PC Engine, PSX, N64, and PS/2 keyboard.
-- 90 degree rotation of the analog output: 480i, 480p (YPbPr) and VGA 640x480.
-- Game speed: NTSC 59.94 Hz (default) or native 61.47 Hz.
-- Buttons: Fire = A, Missile = B, Armor = X.
+- Screen rotation also in Y/C (NTSC and PAL), as 480i.
+- New menu option **Rotated filter**: Sharp (default) or Smooth.
+- Y/C: standard colour burst, and the game clock locked to the colour subcarrier. With NTSC game speed and no
+  rotation, Y/C runs at 60.05 Hz. In Y/C, turning Analog rotate on or off restarts the game.
 
-Coming from 1.1: the Analogizer entries are gone from the core menu; create `analogizer.bin` once
-(see Analogizer.md). Delete `Presets/RndMnkIII.alphamission_Analogizer` from the SD card before copying.
+Coming from 1.1: create `analogizer.bin` once (see Analogizer.md). Delete
+`Presets/RndMnkIII.alphamission_Analogizer` from the SD card before copying.
 
 No ROMs are included.

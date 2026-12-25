@@ -36,15 +36,17 @@ The video mode in `analogizer.bin` sets the signal type. The rotation option ([s
 | 0 | RGBS | 240p, 15 kHz, composite sync | **480i** NTSC, 15 kHz |
 | 1 | RGsB (sync on green) | 240p, 15 kHz | not rotated (240p native) |
 | 2 | YPbPr (component) | 240p, 15 kHz | **480i or 480p** (menu **Rotated YPbPr**) |
-| 3 | Y/C NTSC (S-Video / composite) | 240p, 15 kHz | not rotated (240p native) |
-| 4 | Y/C PAL (S-Video / composite) | 240p, 15 kHz, PAL colour | not rotated (240p native) |
+| 3 | Y/C NTSC (S-Video / composite) | 240p, 15 kHz | **480i** NTSC |
+| 4 | Y/C PAL (S-Video / composite) | 240p, 15 kHz, PAL colour at 60 Hz | **480i** at 60 Hz with PAL colour |
 | 5 | SVGA scandoubler, no scanlines | 31 kHz, 240p lines doubled | **640x480** VESA |
 | 6 | SVGA scandoubler, scanlines 25% | 31 kHz, 240p lines doubled | **640x480** VESA, with the scanline setting |
 | 7 | SVGA scandoubler, scanlines 50% | 31 kHz, 240p lines doubled | **640x480** VESA, with the scanline setting |
 | 8 | SVGA scandoubler, scanlines 75% | 31 kHz, 240p lines doubled | **640x480** VESA, with the scanline setting |
 | 9 | SVGA scandoubler, HQ2x | 31 kHz, HQ2x filter | **640x480** VESA, without HQ2x |
 
-**Rotation only works in RGBS, YPbPr and the SVGA modes (0, 2 and 5 to 9).** With RGsB and Y/C (1, 3 and 4) the picture is always the native one, even when rotation is on in the menu.
+**Rotation works in every mode except RGsB (1)**, which always shows the native picture.
+
+PAL colour here is "PAL60": a PAL subcarrier with 60 Hz video. The TV must support it.
 
 ## 4. Screen rotation
 ASO / Alpha Mission / Arian Mission is a vertical game. The board makes a 288x216 raster that the arcade monitor showed turned on its side. On the analog output there are two ways to view it:
@@ -58,6 +60,8 @@ ASO / Alpha Mission / Arian Mission is a vertical game. The board makes a 288x21
 With rotation on, the picture becomes 216x288 and is scaled by 5/3 to the full height of a 480-line frame. It keeps its 3:4 shape, centred, with black bars at both sides.
 
 The rotation is done with a frame buffer in the two PSRAMs of the Pocket. One holds the frame being written and the other the previous one, and they swap at vertical blank. Because of this, the rotated output shows the game one frame later than the native output.
+
+The menu option **Rotated filter** selects **Sharp** (default, one source row per line) or **Smooth** (vertical blend of the two rows a line covers: less 480i flicker and more even row heights, with a slightly softer picture). It adds no frame of latency.
 
 **Analog rotate** changes only the Analogizer output. The Pocket screen and the Dock keep showing the game with the openFPGA scaler.
 
@@ -79,7 +83,11 @@ For component inputs that accept 31 kHz: most flat TVs, PVMs/BVMs with 31 kHz su
 * 480p (CEA-770.2): 525 progressive lines, 31.469 kHz, 59.94 Hz.
 * Sync on Y with 6 lines of serrated vertical sync.
 
-The **Rotated YPbPr** option only matters in YPbPr with rotation on. RGBS always uses 480i, and SVGA always uses 640x480.
+### Y/C 480i (modes 3 and 4)
+For S-Video or composite inputs.
+* The same 525-line interlaced timing as RGBS. In NTSC the subcarrier has 227.5 cycles per line, as the standard asks.
+
+The **Rotated YPbPr** option only matters in YPbPr with rotation on. RGBS and Y/C always use 480i, and SVGA always uses 640x480.
 
 ### SVGA 640x480 (modes 5 to 9)
 For VGA monitors and scalers with a VGA input.
@@ -111,7 +119,20 @@ The core menu option **Game speed** changes the clock of the whole game board, a
 
 * At **NTSC 59.94 Hz**, the rotated modes have exact NTSC, CEA-770.2 or VESA timing.
 * At **native 61.47 Hz**, the game runs at the speed of the original board. Every frequency rises by about 2.5 %, so the output is no longer strictly NTSC or VESA. Many CRTs accept it, but some monitors and scalers may not. The rate is also slightly above the range documented by Analogue (about 47 to 61 Hz).
-* The Y/C colour subcarrier is corrected for both speeds.
+* The Y/C subcarrier and colour burst are set for the clock in use.
+
+### Y/C and the game clock
+A TV separates colour best when each line holds a standard number of subcarrier cycles. At 59.94 Hz the 240p raster of the board would hold 227.9. So with **Game speed** at NTSC, a Y/C mode and rotation **Off**, the core runs the board a little faster:
+
+| Video mode | Frame rate | Line rate | Subcarrier cycles per line |
+|---|---|---|---|
+| Y/C NTSC, native picture | 60.05 Hz | 15.734 kHz | 227.5 |
+| Y/C PAL, native picture | 60.06 Hz | 15.736 kHz | 281.75 |
+| Y/C, rotated | 59.94 Hz | 15.734 kHz | 227.5 (NTSC) |
+
+* The rate applies to the whole game, the Pocket screen and Dock included.
+* In Y/C, turning **Analog rotate** on or off therefore changes the clock and restarts the game.
+* With **Native 61.47 Hz** the clock is not changed. The subcarrier stays correct, but it is not locked to the lines, so composite shows more colour crawl.
 * Changing **Game speed** restarts the game.
 
 ## 8. SNAC controllers

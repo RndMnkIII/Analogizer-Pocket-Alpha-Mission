@@ -397,7 +397,8 @@ module core_top
     //! ------------------------------------------------------------------------
     //! Signals of the 1.2 additions, declared before their first use
     //! ------------------------------------------------------------------------
-    wire        speed_busy, speed_native;
+    wire        speed_busy;
+    wire  [1:0] speed_pll;       // am_speed: 0 NTSC, 1 native, 2 Y/C NTSC, 3 Y/C PAL
     wire        ana_bridge_hit;
     wire [31:0] ana_bridge_rd_data;
 
@@ -578,6 +579,7 @@ module core_top
     // Settings added in 1.2 (interact.json), clk_74a
     reg  [1:0] anarot_74    = 2'd0;    // Analog rotate: 0 off, 1 90 cw, 2 90 ccw
     reg        ypbpr480p_74 = 1'b0;    // rotated YPbPr: 0 480i, 1 480p
+    reg        smooth_74    = 1'b0;    // rotated filter: 0 sharp, 1 smooth
     reg        native_74    = 1'b0;    // game speed: 0 NTSC 59.94 Hz, 1 native 61.47 Hz
     reg  [2:0] padmap_74    = 3'd0;    // SNAC pads: 0 as analogizer.bin, 1..4 assignment 0..3
 
@@ -588,6 +590,7 @@ module core_top
                 32'hF5000004: ypbpr480p_74 <= bridge_wr_data[0];
                 32'hF5000008: native_74    <= bridge_wr_data[0];
                 32'hF500000C: padmap_74    <= bridge_wr_data[2:0];
+                32'hF5000010: smooth_74    <= bridge_wr_data[0];
                 default: ;
             endcase
         end
@@ -600,6 +603,7 @@ module core_top
             32'hF5000004: begin bridge_rd_data <= {31'd0, ypbpr480p_74}; end
             32'hF5000008: begin bridge_rd_data <= {31'd0, native_74};    end
             32'hF500000C: begin bridge_rd_data <= {29'd0, padmap_74};    end
+            32'hF5000010: begin bridge_rd_data <= {31'd0, smooth_74};    end
             32'h10000000: begin bridge_rd_data <= nvm_bridge_rd_data_s; end // HiScore/NVRAM/SRAM Save
             32'hF0000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Reset
             32'hF0000010: begin bridge_rd_data <= int_bridge_rd_data;   end // Service Mode Switch
@@ -1004,12 +1008,24 @@ module core_top
     wire  [5:0] mgmt_address;
     wire [31:0] mgmt_writedata;
 
+    // Y/C without rotation at NTSC speed runs a little faster, so that the colour
+    // subcarrier has a standard number of cycles per line (see am_yc)
+    wire [3:0] ana_video_type;   // Analogizer video type in use (clk_sys)
+    wire [3:0] video_type_74;
+    synch_3 #(.WIDTH(4)) sync_vtype (.i(ana_video_type), .o(video_type_74), .clk(clk_74a), .rise(), .fall());
+    wire [1:0] speed_want = native_74 ? 2'd1 :
+                            anarot_74 != 2'd0 ? 2'd0 :
+                            video_type_74 == 4'd3 ? 2'd2 :
+                            video_type_74 == 4'd4 ? 2'd3 : 2'd0;
+
     am_speed #(
         .K_NATIVE ( 32'd2845958127 ),   // core_pll: M = 8, VCO = 12 x core
-        .K_NTSC   ( 32'd1918520069 )
+        .K_NTSC   ( 32'd1918520069 ),
+        .K_YC_NTSC ( 32'd1987753459 ),
+        .K_YC_PAL ( 32'd1991765910 )
     ) u_speed (
-        .clk ( clk_74a ), .locked ( pll_core_locked_s ), .want_native ( native_74 ),
-        .native ( speed_native ), .busy ( speed_busy ),
+        .clk ( clk_74a ), .locked ( pll_core_locked_s ), .want ( speed_want ),
+        .speed ( speed_pll ), .busy ( speed_busy ),
         .mgmt_reset ( mgmt_reset ), .mgmt_write ( mgmt_write ), .mgmt_address ( mgmt_address ),
         .mgmt_writedata ( mgmt_writedata ), .mgmt_waitrequest ( mgmt_waitrequest )
     );
@@ -1045,14 +1061,17 @@ module core_top
     // Quasi-static settings into the core clock domain
     reg [1:0] anarot_s, anarot;
     reg       ypbpr480p_s, ypbpr480p;
+    reg       smooth_s, smooth;
     always @(posedge clk_sys) begin
+        {smooth, smooth_s}       <= {smooth_s, smooth_74};
         {anarot, anarot_s}       <= {anarot_s, anarot_74};
         {ypbpr480p, ypbpr480p_s} <= {ypbpr480p_s, ypbpr480p_74};
     end
 
-    wire speed_busy_core, native_core;
+    wire speed_busy_core;
+    wire [1:0] speed_core;
     synch_3 sync_busy (.i(speed_busy),   .o(speed_busy_core), .clk(clk_sys), .rise(), .fall());
-    synch_3 sync_nat  (.i(speed_native), .o(native_core),     .clk(clk_sys), .rise(), .fall());
+    synch_3 #(.WIDTH(2)) sync_spd (.i(speed_pll), .o(speed_core), .clk(clk_sys), .rise(), .fall());
 
     reg core_reset = 1'b1;
     always @(posedge clk_sys) core_reset <= reset_sw | speed_busy_core;
@@ -1156,11 +1175,10 @@ module core_top
 // openFPGA scaler). ROTATE_FB = 0 leaves the PSRAMs unused. Rotated when "Analog rotate"
 // is on and the Analogizer video type is
 //   0 RGBS        480i                      2 YPbPr   480i or 480p (menu)
-//   5..9 SVGA     640x480 (without rotation: the 31 kHz scandoubler)
-// RGsB and Y/C are always the native, unrotated picture.
+//   3, 4 Y/C      480i                      5..9 SVGA 640x480 (without rotation: scandoubler)
+// RGsB is always the native, unrotated picture.
 parameter ROTATE_FB = 1;
 
-wire [3:0]  ana_video_type;
 wire        rot_sel, rot_ce, rot_hs, rot_vs, rot_cs, rot_de;
 wire [23:0] rot_rgb;
 
@@ -1172,32 +1190,42 @@ assign cram1_cre = 0;
 assign cram1_ce1_n = 1;
 
 generate if (ROTATE_FB) begin : g_rotate
-    wire rot_type = ana_video_type == 4'd0 || ana_video_type == 4'd2 ||
-                    (ana_video_type >= 4'd5 && ana_video_type <= 4'd9);
+    wire rot_type = ana_video_type != 4'd1 && ana_video_type <= 4'd9;
+    wire rot_15k = ana_video_type == 4'd0 || ana_video_type == 4'd3 || ana_video_type == 4'd4;
     reg       rot_ena = 1'b0, rot_ccw = 1'b0;
     reg [1:0] rot_mode = 2'd0;
     always @(posedge clk_sys) begin
         rot_ena  <= anarot != 2'd0 && rot_type;
         rot_ccw  <= anarot == 2'd2;
-        rot_mode <= ana_video_type == 4'd0 ? 2'd0 :
+        rot_mode <= rot_15k ? 2'd0 :
                     ana_video_type == 4'd2 ? {1'b0, ypbpr480p} : 2'd2;
     end
 
     wire        active, hb;
-    wire [11:0] rgb4;
+    wire [11:0] rgb4, rgb4_b;
+    wire [1:0]  mix;
     am_rotate u_rotate (
-        .clk ( clk_sys ), .enable ( rot_ena ), .ccw ( rot_ccw ), .mode ( rot_mode ),
+        .clk ( clk_sys ), .enable ( rot_ena ), .ccw ( rot_ccw ), .mode ( rot_mode ), .smooth ( smooth ),
         .in_ce ( px_ce ), .in_rgb ( px_rgb4 ), .in_hs ( px_hs ), .in_hb ( px_hb ), .in_vb ( px_vb ),
         .out_active ( active ), .out_ce ( rot_ce ), .out_rgb ( rgb4 ),
+        .out_rgb_b ( rgb4_b ), .out_mix ( mix ),
         .out_hs ( rot_hs ), .out_vs ( rot_vs ), .out_cs ( rot_cs ), .out_hb ( hb ), .out_vb (),
         .cram0_a ( cram0_a ), .cram0_dq ( cram0_dq ), .cram0_adv_n ( cram0_adv_n ),
         .cram0_ce_n ( cram0_ce0_n ), .cram0_oe_n ( cram0_oe_n ), .cram0_we_n ( cram0_we_n ),
         .cram1_a ( cram1_a ), .cram1_dq ( cram1_dq ), .cram1_adv_n ( cram1_adv_n ),
         .cram1_ce_n ( cram1_ce0_n ), .cram1_oe_n ( cram1_oe_n ), .cram1_we_n ( cram1_we_n )
     );
-    RGB4bit_LUT u_rot_r (.COL_4BIT(rgb4[11:8]), .COL_8BIT(rot_rgb[23:16]));
-    RGB4bit_LUT u_rot_g (.COL_4BIT(rgb4[7:4]),  .COL_8BIT(rot_rgb[15:8]));
-    RGB4bit_LUT u_rot_b (.COL_4BIT(rgb4[3:0]),  .COL_8BIT(rot_rgb[7:0]));
+    // both rows to 8 bits, then the filter; registered between two output pixels
+    wire [23:0] rgb_a, rgb_b, rgb_mix;
+    reg  [23:0] rgb_q = 24'd0;
+    genvar i;
+    for (i = 0; i < 3; i = i + 1) begin : g_mix
+        RGB4bit_LUT u_a (.COL_4BIT(rgb4[4*i +: 4]),   .COL_8BIT(rgb_a[8*i +: 8]));
+        RGB4bit_LUT u_b (.COL_4BIT(rgb4_b[4*i +: 4]), .COL_8BIT(rgb_b[8*i +: 8]));
+        ikari_mix u_mix (.a(rgb_a[8*i +: 8]), .b(rgb_b[8*i +: 8]), .mix(mix), .y(rgb_mix[8*i +: 8]));
+    end
+    always @(posedge clk_sys) rgb_q <= rgb_mix;
+    assign rot_rgb = rgb_q;
     assign rot_sel = active & rot_ena;
     assign rot_de  = ~hb;
     assign cram0_ub_n = 0;
@@ -1216,6 +1244,14 @@ end else begin : g_no_rotate
     assign {cram1_adv_n, cram1_ce0_n, cram1_oe_n, cram1_we_n, cram1_ub_n, cram1_lb_n} = 6'h3F;
 end endgenerate
 
+// Y/C: subcarrier and burst for the clock the PLL is set to
+wire [39:0] yc_phase_inc;
+wire [26:0] yc_burst;
+am_yc u_yc (
+    .clk ( clk_sys ), .speed ( speed_core ), .pal ( ana_video_type == 4'd4 ), .rot ( rot_sel ),
+    .phase_inc ( yc_phase_inc ), .burst ( yc_burst )
+);
+
 // ============================================================== ANALOGIZER
 // Analog video (RGBS, RGsB, YPbPr, Y/C, scandoubler) and SNAC controllers on the
 // cartridge port, set up by analogizer.bin.
@@ -1223,11 +1259,6 @@ wire ana_pocket_blank;
 analogizer_layer #(
     .MASTER_CLK_FREQ  ( 52_263_896 ),
     .LINE_LENGTH      ( 288 ),
-    .NTSC_PHASE_INC   ( 40'd75305366478 ),   // 3.579545 MHz * 2^40 / 52.263896 MHz
-    .PAL_PHASE_INC    ( 40'd93273095435 ),   // 4.433619 MHz * 2^40 / 52.263896 MHz
-    .NTSC_PHASE_INC_ALT ( 40'd73428196822 ),   // the same at 53.6 MHz (native speed)
-    .PAL_PHASE_INC_ALT  ( 40'd90948053053 ),
-    .COLORBURST_RANGE ( {7'd44, 10'd217, 10'd261} ),
     .CONFIG_SLOT_ID   ( 16'd10 ),
     .CONFIG_ADDR      ( 8'hF7 ),
     .N64_PADS         ( 2 )
@@ -1252,7 +1283,7 @@ analogizer_layer #(
     .pocket_blank_screen ( ana_pocket_blank ),
 
     .video_type ( ana_video_type ),
-    .alt_clk ( native_core ),
+    .yc_phase_inc ( yc_phase_inc ), .yc_burst ( yc_burst ),
     .kbd_ena ( kbd_ena ), .kbd_code_new ( kbd_code_new ), .kbd_code ( kbd_code ),
     .assign_ovr_en ( padmap_74 != 3'd0 ), .assign_ovr ( padmap_74[1:0] - 2'd1 ),
     .rot_sel ( rot_sel ), .rot_ce ( rot_ce ), .rot_rgb ( rot_rgb ),

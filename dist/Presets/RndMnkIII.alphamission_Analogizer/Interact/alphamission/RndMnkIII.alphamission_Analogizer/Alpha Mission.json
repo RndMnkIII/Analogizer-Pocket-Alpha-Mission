@@ -101,6 +101,25 @@
                 ]
             },
             {
+                "name": "Rotated filter",
+                "id": 34,
+                "type": "list",
+                "enabled": true,
+                "persist": true,
+                "address": "0xF5000010",
+                "defaultval": 0,
+                "options": [
+                    {
+                        "value": 0,
+                        "name": "Sharp"
+                    },
+                    {
+                        "value": 1,
+                        "name": "Smooth"
+                    }
+                ]
+            },
+            {
                 "name": "SNAC pads",
                 "id": 33,
                 "type": "list",

@@ -2,9 +2,15 @@
 
 ![Alpha Mission / ASO](docs/alphamission_banner.png)
 
-openFPGA core **RndMnkIII.alphamission_Analogizer** for the Analogue Pocket, version 1.2, with support for the Analogizer adapter by @RndMnkIII: analog video to CRT TVs and monitors, and SNAC controllers.
+openFPGA core **RndMnkIII.alphamission_Analogizer** for the Analogue Pocket, version 1.3, with support for the Analogizer adapter by @RndMnkIII: analog video to CRT TVs and monitors, and SNAC controllers.
 
 Follow core updates and news on Twitter: [@RndMnkIII](https://twitter.com/RndMnkIII). This project is a hobby, but it requires investing in arcade game boards and specific tools, so any donation is welcome: [ko-fi.com/rndmnkiii](https://ko-fi.com/rndmnkiii).
+
+## What is new in 1.3
+
+* Screen rotation also in Y/C (NTSC and PAL), as 480i.
+* **Rotated filter** option: Sharp or Smooth.
+* Y/C: colour burst with standard position and length, and the game clock locked to the colour subcarrier (see [Analogizer.md](Analogizer.md#7-game-speed-and-the-analog-output)).
 
 ## What is new in 1.2
 * Analogizer layer v1.4, configured with `analogizer.bin`: more SNAC controllers (PSX, N64, PS/2 keyboard, besides DB15, NES, SNES and PC Engine).
@@ -45,6 +51,7 @@ The keyboard is a PS/2 keyboard on the Analogizer SNAC port. The buttons of each
 * **Game speed**: NTSC 59.94 Hz (default) or native 61.47 Hz. Changing it restarts the game. The native rate is slightly above the range documented by Analogue (about 47 to 61 Hz), and its analog output is not strictly NTSC.
 * **Analog rotate**: Off, 90 CW or 90 CCW. Affects the Analogizer output only.
 * **Rotated YPbPr**: 480i or 480p.
+* **Rotated filter**: Sharp (default) or Smooth.
 * **SNAC pads**: player assignment of the SNAC controllers, or as set in `analogizer.bin`.
 
 The DIP switches of the board are fixed.
@@ -53,7 +60,7 @@ The DIP switches of the board are fixed.
 Video modes, screen rotation and SNAC controllers are explained in **[Analogizer.md](Analogizer.md)**. In short:
 
 * Without rotation (native picture): RGBS, RGsB, YPbPr, Y/C (NTSC and PAL) at 15 kHz, and the SVGA scandoubler (31 kHz, scanlines or HQ2x).
-* With rotation (picture upright on a horizontal screen): RGBS 480i, YPbPr 480i or 480p, and SVGA 640x480.
+* With rotation (picture upright on a horizontal screen): RGBS 480i, YPbPr 480i or 480p, Y/C 480i, and SVGA 640x480.
 * Controllers (two players at most): DB15, NES, SNES, PC Engine, PSX, N64 and PS/2 keyboard.
 
 ![Video modes and screen rotation](docs/pocket_video_modes.png)
@@ -71,14 +78,14 @@ Video modes, screen rotation and SNAC controllers are explained in **[Analogizer
 
 ## Building
 GitHub Actions (`.github/workflows/build.yml`) runs on pushes to `main` and `analogizer-*` and on pull requests:
-1. Verilator tests: rotation frame buffer and video timing, PS/2 keyboard and game speed.
+1. Verilator tests: rotation frame buffer and video timing, PS/2 keyboard, game speed and Y/C colour.
 2. Quartus 21.1 compile, with reports of resources, PLL and timing.
 3. Packaging of the SD card ZIP from `dist/`, with the bit-reversed bitstream.
 
 To build locally, compile `projects/alphamission_pocket.qpf` with Quartus Prime Lite 21.1.
 
 ## Authorship
-The recreation of the Alpha Mission arcade hardware and its first Pocket port are the work of **@RndMnkIII** (Francisco Javier Fuentes Moreno). The 1.2 changes to the Pocket and Analogizer adaptation were developed by **Claude** (Anthropic's AI model), under the direction of @RndMnkIII. The Analogizer adapter and its original modules are the work of @RndMnkIII.
+The recreation of the Alpha Mission arcade hardware and its first Pocket port are the work of **@RndMnkIII** (Francisco Javier Fuentes Moreno). The 1.2 and 1.3 changes to the Pocket and Analogizer adaptation were developed by **Claude** (Anthropic's AI model), under the direction of @RndMnkIII. The Analogizer adapter and its original modules are the work of @RndMnkIII.
 
 ## Third party
 * Analogue Pocket Framework (APF) by Analogue.
