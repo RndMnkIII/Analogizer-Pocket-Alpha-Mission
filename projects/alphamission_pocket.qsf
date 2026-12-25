@@ -90,7 +90,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/audio/filters/
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/audio/filters/iir_filter_tap.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/video/scanlines.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/video/scanlines_generator.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/video/shadowmask.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/video/video_mixer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/interface/analog2dpad.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/interface/data_loader.sv
@@ -120,8 +119,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/peripherals/io
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/peripherals/io_pad_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/autofire.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/data_io.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/hiscore.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/hiscore_io.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/nvram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/save_io.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/helpers/synch_2.sv

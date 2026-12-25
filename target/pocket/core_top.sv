@@ -982,56 +982,13 @@ module core_top
     //! ------------------------------------------------------------------------
     //! HiScore NVRAM/SRAM Save I/O
     //! ------------------------------------------------------------------------
-    wire [HS_AW-1:0] hs_address;
-    wire       [7:0] hs_data_out;
-    wire       [7:0] hs_data_in;
-    wire             hs_write_en;
-
-    hiscore_io #(
-                   // HiScore NVRAM
-                   .HS_AW       ( HS_AW       ),
-                   .HS_SW       ( HS_SW       ),
-                   .HS_CFG_AW   ( HS_CFG_AW   ),
-                   .HS_CFG_LW   ( HS_CFG_LW   ),
-                   .HS_CONFIG   ( HS_CONFIG   ),
-                   .HS_DATA     ( HS_DATA     ),
-                   // MPU <-> FPGA (Data I/O)
-                   .HS_MASK     ( HS_MASK     ),
-                   .HS_WR_DELAY ( HS_WR_DELAY ),
-                   .HS_WR_HOLD  ( HS_WR_HOLD  ),
-                   .HS_RD_DELAY ( HS_RD_DELAY )
-               ) pocket_hiscore_io (
-                   .clk_74a                  ( clk_74a                  ), // [i]
-                   .clk_memory               ( clk_sys                  ), // [i]
-                   .pll_core_locked          ( pll_core_locked_s        ), // [i]
-                   .reset_sw                 ( reset_sw                 ), // [i]
-                   .pause_core               ( pause_core               ), // [i]
-                   // Bridge Data Slots
-                   .dataslot_requestwrite    ( dataslot_requestwrite    ), // [i]
-                   .dataslot_requestwrite_id ( dataslot_requestwrite_id ), // [i]
-                   .dataslot_requestread     ( dataslot_requestread     ), // [i]
-                   .dataslot_requestread_id  ( dataslot_requestread_id  ), // [i]
-                   .dataslot_allcomplete     ( dataslot_allcomplete     ), // [i]
-                   // Bridge Write/Read to/From FPGA)
-                   .bridge_endian_little     ( bridge_endian_little     ), // [i]
-                   .bridge_addr              ( bridge_addr              ), // [i]
-                   .bridge_wr                ( bridge_wr                ), // [i]
-                   .bridge_wr_data           ( bridge_wr_data           ), // [i]
-                   .bridge_rd                ( bridge_rd                ), // [i]
-                   .bridge_rd_data           ( nvm_bridge_rd_data       ), // [o]
-                   // Pocket Bridge Data Tables
-                   .datatable_addr           ( datatable_addr           ), // [o]
-                   .datatable_wren           ( datatable_wren           ), // [o]
-                   .datatable_data           ( datatable_data           ), // [o]
-                   // HiScore NVRAM Size
-                   .nvram_size               ( HS_NVM_SZ                ), // [o] Address in game RAM to read/write score data
-                   // HiScore Interface
-                   .hs_address               ( hs_address               ), // [o] Address in game RAM to read/write score data
-                   .hs_data_out              ( hs_data_out              ), // [i] Incoming data from game RAM
-                   .hs_data_in               ( hs_data_in               ), // [o] Data to send to game RAM
-                   .hs_write_en              ( hs_write_en              ), // [o] Write to game RAM (active high)
-                   .hs_pause                 ( pause_req                )  // [o] Pause core CPU to prepare for/relax after RAM access
-               );
+    // Not used by this core (no save data slot, not wired to the game): hiscore_io removed
+    // to free block RAM.
+    assign nvm_bridge_rd_data = 32'd0;
+    assign datatable_addr     = 10'd0;
+    assign datatable_wren     = 1'b0;
+    assign datatable_data     = 32'd0;
+    assign pause_req          = 1'b0;
 
     //! ------------------------------------------------------------------------
     //! Clocks

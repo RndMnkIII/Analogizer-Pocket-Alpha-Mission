@@ -219,6 +219,7 @@ module am_rotate (
     wire       rd_start = rd_kick | rd_more;
     wire [7:0] rd_col = rd_more ? fetch_col + 8'd1 : fetch_col;
 
+    (* ramstyle = "MLAB, no_rw_check" *)   // no free M10K block in this core
     reg [11:0] linebuf [0:511];          // two rows of 256
     reg [7:0]  col = 8'd0;
     reg [11:0] pixel;

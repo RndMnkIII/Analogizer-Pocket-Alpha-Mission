@@ -126,29 +126,12 @@ module video_mixer
     wire [23:0] sm_video_rgb;
     wire        sm_video_hs, sm_video_vs, sm_video_de;
 
-    shadowmask video_shadowmask
-               (
-                   .clk_vid     ( clk_vid        ),
-                   .clk_sys     ( clk_sys        ),
-
-                   .mask_wr     ( filter_wr      ),
-                   .mask_data   ( filter_dout    ),
-
-                   .mask_enable ( smask_sw[0]    ),
-                   .mask_rotate ( smask_sw[1]    ),
-                   .mask_2x     ( smask_sw[2]    ),
-                   .brd_in      ( 0              ),
-
-                   .din         ( s_video_rgb    ),
-                   .hs_in       ( s_video_hs     ),
-                   .vs_in       ( s_video_vs     ),
-                   .de_in       ( s_video_de     ),
-
-                   .dout        ( sm_video_rgb   ),
-                   .hs_out      ( sm_video_hs    ),
-                   .vs_out      ( sm_video_vs    ),
-                   .de_out      ( sm_video_de    )
-               );
+    // Shadow mask removed in this core: it had no menu entry and no mask was ever loaded,
+    // and it used block RAM that the Analogizer additions need.
+    assign sm_video_rgb = s_video_rgb;
+    assign sm_video_hs  = s_video_hs;
+    assign sm_video_vs  = s_video_vs;
+    assign sm_video_de  = s_video_de;
 
     //! ------------------------------------------------------------------------
     //! Video Output

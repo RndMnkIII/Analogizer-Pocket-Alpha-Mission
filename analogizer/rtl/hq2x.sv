@@ -32,7 +32,7 @@ localparam AWIDTH = $clog2(LENGTH)-1;
 localparam DWIDTH = HALF_DEPTH ? 11 : 23;
 localparam DWIDTH1 = DWIDTH+1;
 
-(* romstyle = "M10K" *) reg [5:0] hqTable[256];
+(* romstyle = "MLAB" *) reg [5:0] hqTable[256];
 initial begin
 	hqTable = '{
 		19, 19, 26, 11, 19, 19, 26, 11, 23, 15, 47, 35, 23, 15, 55, 39,
@@ -257,7 +257,8 @@ module hq2x_buf #(parameter NUMWORDS, parameter AWIDTH, parameter DWIDTH)
 	output reg [DWIDTH:0] q
 );
 
-reg [DWIDTH:0] ram[0:NUMWORDS-1];
+// MLAB: the arcade ROMs of this core leave no free M10K block
+(* ramstyle = "MLAB, no_rw_check" *) reg [DWIDTH:0] ram[0:NUMWORDS-1];
 
 always_ff@(posedge clock) begin
 	if(wren) ram[wraddress] <= data;
