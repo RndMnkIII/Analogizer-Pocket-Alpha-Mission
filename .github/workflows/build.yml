@@ -61,6 +61,12 @@ jobs:
           grep -E "^(Error|Critical Warning)" build.log | head -40 > errors.txt || true
           python3 tools/annotate.py error "Quartus errors" errors.txt
 
+      - name: Report block RAM
+        if: always()
+        run: |
+          f=projects/output_files/alphamission_pocket.map.rpt
+          if [ -f $f ]; then python3 tools/ram_report.py $f; fi
+
       - name: Report resources
         run: |
           o=projects/output_files
