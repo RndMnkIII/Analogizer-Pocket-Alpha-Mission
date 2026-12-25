@@ -2,13 +2,13 @@
     "core": {
         "magic": "APF_VER_1",
         "metadata": {
-            "platform_ids": ["alphamission"],
+            "platform_ids": ["alphamission", "analogizer"],
             "shortname": "alphamission_Analogizer",
             "description": "[ANALOGIZER] SNK Alpha Mission gateware IP Core",
             "author": "RndMnkIII",
             "url": "https://github.com/RndMnkIII/Analogizer-Pocket-Alpha-Mission",
-            "version": "1.1",
-            "date_release": "2024-03-24"
+            "version": "1.2",
+            "date_release": "2026-12-25"
         },
         "framework": {
             "target_product": "Analogue Pocket",

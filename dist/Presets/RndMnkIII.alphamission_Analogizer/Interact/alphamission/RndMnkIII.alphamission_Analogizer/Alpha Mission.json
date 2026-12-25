@@ -40,114 +40,94 @@
                 ]
             },
             {
-                "name": "SNAC Adapter",
-                "id": 16,
+                "name": "Game speed",
+                "id": 30,
                 "type": "list",
                 "enabled": true,
                 "persist": true,
-                "address": "0xF7000000",
-                "defaultval": "0x00",
-                "mask": "0xFFFFFFE0",
+                "address": "0xF5000008",
+                "defaultval": 0,
                 "options": [
                     {
-                    "value": "0x00",
-                    "name": "None"
+                        "value": 0,
+                        "name": "NTSC 59.94 Hz"
                     },
                     {
-                    "value": "0x01",
-                    "name": "DB15 Normal"
-                    },
-                    {
-                    "value": "0x02",
-                    "name": "NES"
-                    },
-                    {
-                    "value": "0x03",
-                    "name": "SNES"
-                    },
-                    {
-                    "value": "0x04",
-                    "name": "PCE 2BTN"
-                    },
-                    {
-                    "value": "0x05",
-                    "name": "PCE 6BTN"
-                    },
-                    {
-                    "value": "0x06",
-                    "name": "PCE Multitap"
-                    },
-                    {
-                      "value": "0x09",
-                      "name": "DB15 Fast"
-                    },
-                    {
-                      "value": "0x0B",
-                      "name": "SNES A,B<->X,Y"
+                        "value": 1,
+                        "name": "Native 61.47 Hz"
                     }
                 ]
             },
             {
-                "name": "SNAC Controller Assignment",
-                "id": 17,
+                "name": "Analog rotate",
+                "id": 31,
                 "type": "list",
                 "enabled": true,
                 "persist": true,
-                "address": "0xF7000000",
-                "defaultval": "0x00",
-                "mask": "0xFFFFFC3F",
+                "address": "0xF5000000",
+                "defaultval": 0,
                 "options": [
                     {
-                      "value": "0x0",
-                      "name": "SNAC -> P1"
+                        "value": 0,
+                        "name": "Off"
                     },
                     {
-                      "value": "0x40",
-                      "name": "SNAC -> P2"
+                        "value": 1,
+                        "name": "90 CW"
                     },
                     {
-                      "value": "0x80",
-                      "name": "SNAC P1,P2->P1,P2"
-                    },
-                    {
-                      "value": "0xC0",
-                      "name": "SNAC P1,P2->P2,P1"
+                        "value": 2,
+                        "name": "90 CCW"
                     }
                 ]
             },
             {
-                "name": "Analogizer Video Out",
-                "id": 18,
+                "name": "Rotated YPbPr",
+                "id": 32,
                 "type": "list",
                 "enabled": true,
                 "persist": true,
-                "address": "0xF7000000",
-                "defaultval": "0x0",
-                "mask": "0xFFFFC3FF",
+                "address": "0xF5000004",
+                "defaultval": 0,
                 "options": [
                     {
-                      "value": "0x0",
-                      "name": "RGBS"
+                        "value": 0,
+                        "name": "480i"
                     },
                     {
-                      "value": "0x0400",
-                      "name": "RGsB"
+                        "value": 1,
+                        "name": "480p"
+                    }
+                ]
+            },
+            {
+                "name": "SNAC pads",
+                "id": 33,
+                "type": "list",
+                "enabled": true,
+                "persist": true,
+                "address": "0xF500000C",
+                "defaultval": 0,
+                "options": [
+                    {
+                        "value": 0,
+                        "name": "Analogizer.bin"
                     },
                     {
-                      "value": "0x0800",
-                      "name": "YPbPr"
+                        "value": 1,
+                        "name": "1st > P1"
                     },
                     {
-                      "value": "0x2000",
-                      "name": "RGBS,Pocket OFF"
+                        "value": 2,
+                        "name": "1st > P2"
                     },
                     {
-                      "value": "0x2400",
-                      "name": "RGsB,Pocket OFF"
+                        "value": 3,
+                        "name": "1>P1 2>P2"
                     },
                     {
-                      "value": "0x2800",
-                      "name": "YPbPr,Pocket OFF"
+                        "value": 4,
+                        "name": "1>P2 2>P1"
                     }
                 ]
             }

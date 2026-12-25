@@ -70,7 +70,6 @@ set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
 set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_global_assignment -name ENABLE_SIGNALTAP OFF
-set_global_assignment -name USE_SIGNALTAP_FILE nes.stp
 set_global_assignment -name QIP_FILE ../analogizer/analogizer.qip
 set_global_assignment -name VERILOG_FILE ../rtl/joydb15_2p.v
 set_global_assignment -name SOURCE_TCL_SCRIPT_FILE ../platform/pocket/bsp/pocket/sys_assign.tcl
@@ -78,7 +77,6 @@ set_global_assignment -name SOURCE_TCL_SCRIPT_FILE ../platform/pocket/bsp/setup.
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/bsp/pocket/apf_top.sv
 set_global_assignment -name SDC_FILE ../platform/pocket/bsp/pocket/sys_constr.sdc
 set_global_assignment -name SOURCE_TCL_SCRIPT_FILE ../platform/pocket/pkgIndex.tcl
-set_global_assignment -name VERILOG_FILE ../platform/pocket/megafunctions/mf_audio_pll.BAK.v
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/audio/audio_fifo.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/audio/audio_mixer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/audio/pocket_i2s.sv
@@ -129,15 +127,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/support/save_i
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/helpers/synch_2.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../platform/pocket/helpers/synch_3.sv
 set_global_assignment -name QIP_FILE ../target/pocket/core.qip
-set_global_assignment -name QIP_FILE ../target/pocket/core_pll/core_pll.qip
 set_global_assignment -name SOURCE_TCL_SCRIPT_FILE ../platform/pocket/bsp/pocket/pinouts/system.tcl
 set_global_assignment -name QIP_FILE alphamission_pocket.qip
 set_global_assignment -name SDC_FILE alphamission_pocket.sdc
 set_global_assignment -name CDF_FILE alphamission_pocket.cdf
 set_global_assignment -name QIP_FILE ../rtl/index.qip
-set_global_assignment -name SIGNALTAP_FILE snac_db15_log.stp
-set_global_assignment -name SIGNALTAP_FILE pcengine_test.stp
-set_global_assignment -name SIGNALTAP_FILE output_files/snac_db15_log.stp
-set_global_assignment -name SIGNALTAP_FILE output_files/pce_multitap.stp
-set_global_assignment -name SIGNALTAP_FILE nes.stp
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

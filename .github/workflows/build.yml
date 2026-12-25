@@ -1,0 +1,149 @@
+name: Build Analogue Pocket core
+
+on:
+  push:
+    branches: [main, 'analogizer-*']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pocket-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QUARTUS_IMAGE: raetro/quartus:21.1
+
+jobs:
+  sim:
+    name: Verilator tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - name: Rotation frame buffer and video timing
+        run: sim/rotate/run.sh
+      - name: PS/2 keyboard
+        run: sim/keyboard/run.sh
+      - name: Game speed
+        run: sim/speed/run.sh
+
+  build:
+    name: Quartus 21.1 + timing
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space for the Quartus image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+
+      - name: Pull Quartus image
+        run: docker pull -q "$QUARTUS_IMAGE"
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          docker run --rm -e HOME=/tmp -v "$GITHUB_WORKSPACE":/build -w /build/projects "$QUARTUS_IMAGE" \
+            quartus_sh --flow compile alphamission_pocket 2>&1 | tee build.log
+          sudo chown -R "$USER" .
+
+      - name: Report errors
+        if: failure()
+        run: |
+          sudo chown -R "$USER" . || true
+          grep -E "^(Error|Critical Warning)" build.log | head -40 > errors.txt || true
+          python3 tools/annotate.py error "Quartus errors" errors.txt
+
+      - name: Report resources
+        run: |
+          o=projects/output_files
+          python3 tools/annotate.py notice "Fitter summary" $o/alphamission_pocket.fit.summary
+
+      - name: Report PLL
+        run: python3 tools/annotate.py notice "PLL" projects/output_files/alphamission_pocket.fit.rpt "M Counter|N Counter|C Counter|Fraction|VCO|Output Clock Freq|PLL Mode|PLL Type"
+
+      - name: Timing
+        id: timing
+        run: python3 .github/scripts/check_timing.py projects/output_files/alphamission_pocket.sta.summary
+
+      - name: Failing paths
+        if: failure() && steps.timing.outcome == 'failure'
+        run: |
+          docker run --rm -e HOME=/tmp -v "$GITHUB_WORKSPACE":/build -w /build/projects "$QUARTUS_IMAGE" \
+            quartus_sta -t /build/.github/scripts/failing_paths.tcl alphamission_pocket > paths.log 2>&1 || true
+          grep FAILPATH paths.log | head -20 > paths.txt || true
+          python3 tools/annotate.py error "Failing paths" paths.txt
+
+      - name: Package
+        if: success()
+        run: python3 tools/package.py projects/output_files/alphamission_pocket.rbf analogizer-alphamission-pocket-${GITHUB_SHA::7}.zip
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: analogizer-alphamission-pocket
+          path: analogizer-alphamission-pocket-*.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pocket-reports
+          path: |
+            build.log
+            projects/output_files/*.rpt
+            projects/output_files/*.summary
+          if-no-files-found: ignore
+
+  # Publishes the release named in .github/release-tag (notes: .github/release-notes.md)
+  # once, after a successful build on main. The SD card ZIP is attached as
+  # analogizer-alphamission-pocket-v<tag>.zip.
+  release:
+    name: Release
+    needs: [sim, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag to publish
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          [ -f .github/release-tag ] || { echo "no release-tag"; exit 0; }
+          tag=$(tr -d ' \r\n' < .github/release-tag)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A push whose head commit message holds [republish] replaces that release
+            # (and moves its tag to this commit); any other push leaves it alone.
+            case "$HEAD_MSG" in
+              *"[republish]"*) gh release delete "$tag" --cleanup-tag -y ;;
+              *) echo "$tag already published"; exit 0 ;;
+            esac
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        if: steps.tag.outputs.tag != ''
+        with:
+          name: analogizer-alphamission-pocket
+
+      - name: Publish
+        if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mv analogizer-alphamission-pocket-*.zip "analogizer-alphamission-pocket-v$TAG.zip"
+          gh release create "$TAG" "analogizer-alphamission-pocket-v$TAG.zip" \
+            --target "$GITHUB_SHA" --title "Alpha Mission / ASO for Analogue Pocket (Analogizer) $TAG" \
+            --notes-file .github/release-notes.md

@@ -1,6 +1,6 @@
 // Alpha Mission Pocket adapted to use Analogizer by @RndMnkIII
-// Date: 03/2024 
-// Release: 1.0
+// Date: 03/2024, 12/2026
+// Release: 1.2
 //------------------------------------------------------------------------------
 // SPDX-License-Identifier: MIT
 // SPDX-FileType: SOURCE
@@ -43,8 +43,8 @@ module core_top
          // Memory
          parameter USE_SDRAM    = 0,       //! Enable SDRAM
          parameter USE_SRAM     = 0,       //! Enable SRAM
-         parameter USE_CRAM0    = 0,       //! Enable Cellular RAM #1
-         parameter USE_CRAM1    = 0,       //! Enable Cellular RAM #2
+         parameter USE_CRAM0    = 1,       //! Enable Cellular RAM #1
+         parameter USE_CRAM1    = 1,       //! Enable Cellular RAM #2
          // Video
          parameter BPP_R        = 8,       //! Bits Per Pixel Red
          parameter BPP_G        = 8,       //! Bits Per Pixel Green
@@ -395,6 +395,13 @@ module core_top
     endgenerate
 
     //! ------------------------------------------------------------------------
+    //! Signals of the 1.2 additions, declared before their first use
+    //! ------------------------------------------------------------------------
+    wire        speed_busy, speed_native;
+    wire        ana_bridge_hit;
+    wire [31:0] ana_bridge_rd_data;
+
+    //! ------------------------------------------------------------------------
     //! Host/Target Command Handler
     //! ------------------------------------------------------------------------
     wire        reset_n;  // driven by host commands, can be used as core-wide reset
@@ -403,7 +410,7 @@ module core_top
     // bridge host commands
     // synchronous to clk_74a
     wire        status_boot_done  = pll_core_locked_s;
-    wire        status_setup_done = pll_core_locked_s; // rising edge triggers a target command
+    wire        status_setup_done = pll_core_locked_s & ~speed_busy; // rising edge triggers a target command
     wire        status_running    = reset_n;           // we are running as soon as reset_n goes high
 
     wire        dataslot_requestread;
@@ -568,8 +575,31 @@ module core_top
     // Synchronize nvm_bridge_rd_data into clk_74a domain before usage
     synch_3 #(32) sync_nvm(nvm_bridge_rd_data, nvm_bridge_rd_data_s, clk_74a);
 
+    // Settings added in 1.2 (interact.json), clk_74a
+    reg  [1:0] anarot_74    = 2'd0;    // Analog rotate: 0 off, 1 90 cw, 2 90 ccw
+    reg        ypbpr480p_74 = 1'b0;    // rotated YPbPr: 0 480i, 1 480p
+    reg        native_74    = 1'b0;    // game speed: 0 NTSC 59.94 Hz, 1 native 61.47 Hz
+    reg  [2:0] padmap_74    = 3'd0;    // SNAC pads: 0 as analogizer.bin, 1..4 assignment 0..3
+
+    always @(posedge clk_74a) begin
+        if (bridge_wr) begin
+            case (bridge_addr)
+                32'hF5000000: anarot_74    <= bridge_wr_data[1:0];
+                32'hF5000004: ypbpr480p_74 <= bridge_wr_data[0];
+                32'hF5000008: native_74    <= bridge_wr_data[0];
+                32'hF500000C: padmap_74    <= bridge_wr_data[2:0];
+                default: ;
+            endcase
+        end
+    end
+
     always_comb begin
-        casex(bridge_addr)
+        if (ana_bridge_hit) bridge_rd_data <= ana_bridge_rd_data;
+        else casex(bridge_addr)
+            32'hF5000000: begin bridge_rd_data <= {30'd0, anarot_74};    end
+            32'hF5000004: begin bridge_rd_data <= {31'd0, ypbpr480p_74}; end
+            32'hF5000008: begin bridge_rd_data <= {31'd0, native_74};    end
+            32'hF500000C: begin bridge_rd_data <= {29'd0, padmap_74};    end
             32'h10000000: begin bridge_rd_data <= nvm_bridge_rd_data_s; end // HiScore/NVRAM/SRAM Save
             32'hF0000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Reset
             32'hF0000010: begin bridge_rd_data <= int_bridge_rd_data;   end // Service Mode Switch
@@ -577,7 +607,6 @@ module core_top
             32'hF2000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Modifiers
             32'hF3000000: begin bridge_rd_data <= int_bridge_rd_data;   end // A/V Filters
             32'hF4000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Extra DIP Switches
-            32'hF7000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Analogizer Settings
             32'hF8xxxxxx: begin bridge_rd_data <= cmd_bridge_rd_data;   end // APF Bridge (Reserved)
             32'hFA000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Status Low  [31:0]
             32'hFB000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Status High [63:32]
@@ -698,10 +727,10 @@ module core_top
                  .vol_att          ( vol_att            ),
                  // High Score NVRAM
                  .nvram_size       ( nvram_size         ),
-                 // Analogizer Settings
-                 .snac_game_cont_type(snac_game_cont_type),
-                 .snac_cont_assignment(snac_cont_assignment),
-                 .analogizer_video_type(analogizer_video_type),
+                 // Analogizer Settings: now read from analogizer.bin by analogizer_layer
+                 .snac_game_cont_type(),
+                 .snac_cont_assignment(),
+                 .analogizer_video_type(),
         // Reset Core
 
                  // Reset Switch
@@ -869,6 +898,26 @@ module core_top
     wire       j2_up,     j2_down,   j2_left,   j2_right;
     wire [7:0] j2_lx,     j2_ly,     j2_rx,     j2_ry;
 
+    // Pocket pads mixed with the SNAC ones by analogizer_layer (clk_74a), plus the PS/2 keyboard
+    wire [31:0] cont1_key_mix, cont2_key_mix;
+    wire [31:0] cont1_joy_mix, cont2_joy_mix;
+    wire        kbd_ena, kbd_code_new;
+    wire  [7:0] kbd_code;
+    wire [15:0] kbd_p1, kbd_p2, kbd_p1_74, kbd_p2_74;
+
+    am_keyboard u_keyboard (
+        .clk(clk_sys), .ena(kbd_ena), .code_new(kbd_code_new), .code(kbd_code),
+        .p1(kbd_p1), .p2(kbd_p2)
+    );
+    synch_3 #(.WIDTH(16)) sync_kbd1 (.i(kbd_p1), .o(kbd_p1_74), .clk(clk_74a), .rise(), .fall());
+    synch_3 #(.WIDTH(16)) sync_kbd2 (.i(kbd_p2), .o(kbd_p2_74), .clk(clk_74a), .rise(), .fall());
+
+    reg [31:0] pad1_key, pad2_key;
+    always @(posedge clk_74a) begin
+        pad1_key <= cont1_key_mix | {16'd0, kbd_p1_74};
+        pad2_key <= cont2_key_mix | {16'd0, kbd_p2_74};
+    end
+
     // Single Player or Alternate 2 Players for Arcade
     wire m_start1, m_start2;
     wire m_coin1,  m_coin2, m_coin;
@@ -880,8 +929,8 @@ module core_top
             (
                 .clk_sys   ( clk_sys   ),
                 // Pocket PAD Interface
-                .cont1_key ( cont1_key ), .cont1_joy ( cont1_joy ),
-                .cont2_key ( cont2_key ), .cont2_joy ( cont2_joy ),
+                .cont1_key ( pad1_key ), .cont1_joy ( cont1_joy_mix ),
+                .cont2_key ( pad2_key ), .cont2_joy ( cont2_joy_mix ),
                 .cont3_key ( cont3_key ), .cont3_joy ( cont3_joy ),
                 .cont4_key ( cont4_key ), .cont4_joy ( cont4_joy ),
                 // Player 1
@@ -988,26 +1037,68 @@ module core_top
     //! Clocks
     //! ------------------------------------------------------------------------
     wire pll_core_locked, pll_core_locked_s;
-    wire clk_sys;       //! Core : 53.600Mhz
-    wire clk_vid /* synthesis keep */;       //! Video:  6.700Mhz
-    wire clk_vid_90deg /* synthesis keep */; //! Video:  6.700Mhz @ 90deg Phase Shift
-    wire clk_vid_180deg;
+    wire clk_sys;       //! Core : 53.600 MHz native, 52.263896 MHz NTSC speed
+    wire clk_vid /* synthesis keep */;       //! Video:  clk_sys / 8
+    wire clk_vid_90deg /* synthesis keep */; //! Video:  clk_sys / 8 @ 90deg
+
+    // ---- game speed (PLL reconfiguration, clk_74a)
+    wire [63:0] pll_to, pll_from;
+    wire        mgmt_reset, mgmt_write, mgmt_waitrequest;
+    wire  [5:0] mgmt_address;
+    wire [31:0] mgmt_writedata;
+
+    am_speed #(
+        .K_NATIVE ( 32'd2845958127 ),   // core_pll: M = 8, VCO = 12 x core
+        .K_NTSC   ( 32'd1918520069 )
+    ) u_speed (
+        .clk ( clk_74a ), .locked ( pll_core_locked_s ), .want_native ( native_74 ),
+        .native ( speed_native ), .busy ( speed_busy ),
+        .mgmt_reset ( mgmt_reset ), .mgmt_write ( mgmt_write ), .mgmt_address ( mgmt_address ),
+        .mgmt_writedata ( mgmt_writedata ), .mgmt_waitrequest ( mgmt_waitrequest )
+    );
+
+    altera_pll_reconfig_top #(
+        .device_family ( "Cyclone V" ),
+        .ENABLE_MIF    ( 0 )
+    ) u_pll_reconfig (
+        .mgmt_clk ( clk_74a ), .mgmt_reset ( mgmt_reset ),
+        .reconfig_to_pll ( pll_to ), .reconfig_from_pll ( pll_from ),
+        .mgmt_readdata (), .mgmt_waitrequest ( mgmt_waitrequest ), .mgmt_address ( mgmt_address ),
+        .mgmt_read ( 1'b0 ), .mgmt_write ( mgmt_write ), .mgmt_writedata ( mgmt_writedata ),
+        .mgmt_byteenable ( 4'b0000 )
+    );
 
     core_pll core_pll
              (
                  .refclk   ( clk_74a         ),
-                 .rst      ( 0               ),
+                 .rst      ( 1'b0            ),
 
                  .outclk_0 ( clk_sys         ),
                  .outclk_1 ( clk_vid         ),
                  .outclk_2 ( clk_vid_90deg   ),
-                 .outclk_3 ( clk_vid_180deg  ),
 
-                 .locked   ( pll_core_locked )
+                 .locked   ( pll_core_locked ),
+                 .reconfig_to_pll   ( pll_to   ),
+                 .reconfig_from_pll ( pll_from )
              );
 
     // Synchronize pll_core_locked into clk_74a domain before usage
     synch_3 sync_lck(pll_core_locked, pll_core_locked_s, clk_74a);
+
+    // Quasi-static settings into the core clock domain
+    reg [1:0] anarot_s, anarot;
+    reg       ypbpr480p_s, ypbpr480p;
+    always @(posedge clk_sys) begin
+        {anarot, anarot_s}       <= {anarot_s, anarot_74};
+        {ypbpr480p, ypbpr480p_s} <= {ypbpr480p_s, ypbpr480p_74};
+    end
+
+    wire speed_busy_core, native_core;
+    synch_3 sync_busy (.i(speed_busy),   .o(speed_busy_core), .clk(clk_sys), .rise(), .fall());
+    synch_3 sync_nat  (.i(speed_native), .o(native_core),     .clk(clk_sys), .rise(), .fall());
+
+    reg core_reset = 1'b1;
+    always @(posedge clk_sys) core_reset <= reset_sw | speed_busy_core;
 
     //! ------------------------------------------------------------------------
     //! @ IP Core RTL
@@ -1022,50 +1113,17 @@ module core_top
     //In alternate two player "Cocktail" mode uses PLAYER1 and PLAYER2 for each player.
     //For two player "Upright" mode is needed to map START2 button to a button on PLAYER1 controls.
     
-	 //Pocket controls
-	wire [15:0] PLAYER1 /* synthesis keep */;
-	wire [15:0] PLAYER2 /* synthesis keep */;
-	 //Player 1
-    wire snac1_start, snac1_select, snac1_r3, snac1_l3, snac1_r2, snac1_l2, snac1_r1, snac1_l1, snac1_y, snac1_x, snac1_b, snac1_a, snac1_right, snac1_left, snac1_down, snac1_up;
-
-    //Player 2
-    wire snac2_start, snac2_select, snac2_r3, snac2_l3, snac2_r2, snac2_l2, snac2_r1, snac2_l1, snac2_y, snac2_x, snac2_b, snac2_a, snac2_right, snac2_left, snac2_down, snac2_up;
-
-    //switch between Analogizer SNAC and Pocket Controls for P1-P2
+    // Player words, active low. p1_*/p2_* already carry the Pocket pads, the SNAC pads (assigned as
+    // analogizer.bin or the core menu says) and the PS/2 keyboard.
+    //In alternate two player "Upright" mode only uses PLAYER1 controls for both players.
+    //For two player "Upright" mode START2 is also on L of player 1.
+    reg [15:0] PLAYER1;
+    reg [15:0] PLAYER2;
     always @(posedge clk_sys) begin
-        if(snac_game_cont_type == 5'h0) begin //SNAC is disabled
-                    PLAYER1 <= ~{2'b00,   p1_up,    p1_down,    p1_right,    p1_left, svc_sw, 4'b0000, p1_btn_x, p1_btn_b, p1_btn_a, p1_start,    p1_select };
-                    PLAYER2 <= ~{2'b00,   p2_up,    p2_down,    p2_right,    p2_left, svc_sw, 4'b0000, p2_btn_x, p2_btn_b, p2_btn_a, {p2_start | p1_btn_l1}, p2_select};
-                    
-        end
-        else begin
-        case(snac_cont_assignment)
-        4'h0:    begin 
-                    PLAYER1 <= ~{2'b00,snac1_up, snac1_down, snac1_right, snac1_left, svc_sw, 4'b0000, snac1_x,  snac1_b,  snac1_a,  snac1_start, snac1_select};
-                    PLAYER2 <= ~{2'b00,   p2_up,    p2_down,    p2_right,    p2_left, svc_sw, 4'b0000, p2_btn_x, p2_btn_b, p2_btn_a, {p2_start | p1_btn_l1}, p2_select};
-                    end
-        4'h1:    begin 
-                    PLAYER1 <= ~{2'b00,   p1_up,    p1_down,    p1_right,    p1_left, svc_sw, 4'b0000, p1_btn_x, p1_btn_b, p1_btn_a, p1_start,    p1_select };
-                    PLAYER2 <= ~{2'b00,snac1_up, snac1_down, snac1_right, snac1_left, svc_sw, 4'b0000, snac1_x,  snac1_b,  snac1_a,  snac1_start, snac1_select};
-
-                    end
-        4'h2:    begin
-                    PLAYER1 <= ~{2'b00,snac1_up, snac1_down, snac1_right, snac1_left, svc_sw, 4'b0000, snac1_x,  snac1_b,  snac1_a,  snac1_start, snac1_select};
-                    PLAYER2 <= ~{2'b00,snac2_up, snac2_down, snac2_right, snac2_left, svc_sw, 4'b0000, snac2_x,  snac2_b,  snac2_a,  {snac2_start|snac1_l1}, snac2_select};
-
-                    end
-        4'h3:    begin
-                    PLAYER1 <= ~{2'b00,snac2_up, snac2_down, snac2_right, snac2_left, svc_sw, 4'b0000, snac2_x,  snac2_b,  snac2_a,  {snac2_start|snac1_l1}, snac2_select};
-                    PLAYER2 <= ~{2'b00,snac2_up, snac2_down, snac2_right, snac2_left, svc_sw, 4'b0000, snac2_x,  snac2_b,  snac2_a,  {snac2_start|snac1_l1}, snac2_select};
-
-                    end
-        default: begin
-                    PLAYER1 <= ~{2'b00,   p1_up,    p1_down,    p1_right,    p1_left, svc_sw, 4'b0000, p1_btn_x, p1_btn_b, p1_btn_a, p1_start,    p1_select };
-                    PLAYER2 <= ~{2'b00,   p2_up,    p2_down,    p2_right,    p2_left, svc_sw, 4'b0000, p2_btn_x, p2_btn_b, p2_btn_a, {p2_start | p1_btn_l1}, p2_select};
-                    end
-        endcase
-        end
+        PLAYER1 <= ~{2'b00, p1_up, p1_down, p1_right, p1_left, svc_sw, 4'b0000, p1_btn_x, p1_btn_b, p1_btn_a, p1_start, p1_select};
+        PLAYER2 <= ~{2'b00, p2_up, p2_down, p2_right, p2_left, svc_sw, 4'b0000, p2_btn_x, p2_btn_b, p2_btn_a, {p2_start | p1_btn_l1}, p2_select};
     end
+
     //To enter service mode:  
 	 //keep SERVICE pressed during boot or keep COIN pressed during boot
     //tnk3: keep 1 pressed during boot
@@ -1076,9 +1134,9 @@ module core_top
     SNK_TripleZ80 snk_TZ80_ASO
                   (
                       .i_clk         ( clk_sys            ), //53.6MHz
-                      .RESETn        ( ~reset_sw          ),
+                      .RESETn        ( ~core_reset        ),
                       // Control
-                      .VIDEO_RSTn    ( ~reset_sw          ),
+                      .VIDEO_RSTn    ( ~core_reset        ),
                       .pause_cpu     ( pause_core         ),
                       .DSW           ( {hack_dip_sw1, hack_dip_sw0} ),
                       .PLAYER1       ( PLAYER1            ),
@@ -1120,68 +1178,146 @@ module core_top
     // end
 
     /*[ANALOGIZER_HOOK_BEGIN]*/
-    //*** Analogizer Interface V1.1 ***
-    wire analogizer_ena;
-    reg [3:0] analogizer_video_type;
-    reg [4:0] snac_game_cont_type /* synthesis keep */;
-    reg [3:0] snac_cont_assignment /* synthesis keep */;
-
-
-    //Pocket Screen Blanking Control
-    assign video_rgb = (analogizer_video_type[3]) ? 24'h000000: rgb_mix;
-
-
-    //Video synchronizer for Analogizer DAC
-    reg ce_pix_r;
-    reg csync_r;
-    reg blank_r;
-    reg [23:0] rgb_color_r;
+    // One sample of everything per pixel for the Analogizer
+    reg        px_ce = 1'b0, px_hs = 1'b0, px_vs = 1'b0, px_hb = 1'b1, px_vb = 1'b1;
+    reg [23:0] px_rgb = 24'd0;
+    reg [11:0] px_rgb4 = 12'd0;
     always @(posedge clk_sys) begin
-        ce_pix_r <= CE_PIX;
-        
-        if (!ce_pix_r && CE_PIX) begin //rising edge
-            csync_r <= SYNC;
-            blank_r <= DISP;
-            rgb_color_r <= {core_b,core_g,core_r};
+        px_ce <= CE_PIX;
+        if (CE_PIX) begin
+            px_rgb  <= {core_r, core_g, core_b};
+            px_rgb4 <= {R, G, B};
+            px_hs   <= core_hs;
+            px_vs   <= core_vs;
+            px_hb   <= core_hb;
+            px_vb   <= core_vb;
         end
     end
 
-    openFPGA_Pocket_Analogizer #(.MASTER_CLK_FREQ(53_600_000)) analogizer (
-		.i_clk(clk_sys),
-		.i_rst(reset_sw ),
-		.i_ena(1'b1),
-		//Video interface
-       .analog_video_type(analogizer_video_type),
-      .R(rgb_color_r [7:0]),
-		.G(rgb_color_r [15:8]),
-		.B(rgb_color_r [23:16]),
-      .BLANKn(blank_r),
-      .Hsync(csync_r), //composite SYNC on HSync.
-		.Vsync(1'b1),
-      .video_clk(clk_sys),
-		//SNAC interface
-		.conf_AB((snac_game_cont_type >= 5'd16)),              //0 conf. A(default), 1 conf. B (see graph above)
-		.game_cont_type(snac_game_cont_type), //0-15 Conf. A, 16-31 Conf. B
-		.p1_btn_state({snac1_start, snac1_select, snac1_r3, snac1_l3, snac1_r2, snac1_l2, snac1_r1, snac1_l1, snac1_y, snac1_x, snac1_b, snac1_a, snac1_right, snac1_left, snac1_down, snac1_up}),
-		.p2_btn_state({snac2_start, snac2_select, snac2_r3, snac2_l3, snac2_r2, snac2_l2, snac2_r1, snac2_l1, snac2_y, snac2_x, snac2_b, snac2_a, snac2_right, snac2_left, snac2_down, snac2_up}),
-		.busy(),   
-		//Pocket Analogizer IO interface to the Pocket cartridge port
-		.cart_tran_bank2(cart_tran_bank2),
-		.cart_tran_bank2_dir(cart_tran_bank2_dir),
-		.cart_tran_bank3(cart_tran_bank3),
-		.cart_tran_bank3_dir(cart_tran_bank3_dir),
-		.cart_tran_bank1(cart_tran_bank1),
-		.cart_tran_bank1_dir(cart_tran_bank1_dir),
-		.cart_tran_bank0(cart_tran_bank0),
-		.cart_tran_bank0_dir(cart_tran_bank0_dir),
-		.cart_tran_pin30(cart_tran_pin30),
-		.cart_tran_pin30_dir(cart_tran_pin30_dir),
-		.cart_pin30_pwroff_reset(cart_pin30_pwroff_reset),
-		.cart_tran_pin31(cart_tran_pin31),
-		.cart_tran_pin31_dir(cart_tran_pin31_dir),
-		//debug
-    	.o_stb()
-	);
+// ================================================== rotated Analogizer video
+// 90 degree rotation for the analog output only (Pocket screen and Dock rotate with the
+// openFPGA scaler). ROTATE_FB = 0 leaves the PSRAMs unused. Rotated when "Analog rotate"
+// is on and the Analogizer video type is
+//   0 RGBS        480i                      2 YPbPr   480i or 480p (menu)
+//   5..9 SVGA     640x480 (without rotation: the 31 kHz scandoubler)
+// RGsB and Y/C are always the native, unrotated picture.
+parameter ROTATE_FB = 1;
+
+wire [3:0]  ana_video_type;
+wire        rot_sel, rot_ce, rot_hs, rot_vs, rot_cs, rot_de;
+wire [23:0] rot_rgb;
+
+assign cram0_clk = 0;
+assign cram0_cre = 0;
+assign cram0_ce1_n = 1;
+assign cram1_clk = 0;
+assign cram1_cre = 0;
+assign cram1_ce1_n = 1;
+
+generate if (ROTATE_FB) begin : g_rotate
+    wire rot_type = ana_video_type == 4'd0 || ana_video_type == 4'd2 ||
+                    (ana_video_type >= 4'd5 && ana_video_type <= 4'd9);
+    reg       rot_ena = 1'b0, rot_ccw = 1'b0;
+    reg [1:0] rot_mode = 2'd0;
+    always @(posedge clk_sys) begin
+        rot_ena  <= anarot != 2'd0 && rot_type;
+        rot_ccw  <= anarot == 2'd2;
+        rot_mode <= ana_video_type == 4'd0 ? 2'd0 :
+                    ana_video_type == 4'd2 ? {1'b0, ypbpr480p} : 2'd2;
+    end
+
+    wire        active, hb;
+    wire [11:0] rgb4;
+    am_rotate u_rotate (
+        .clk ( clk_sys ), .enable ( rot_ena ), .ccw ( rot_ccw ), .mode ( rot_mode ),
+        .in_ce ( px_ce ), .in_rgb ( px_rgb4 ), .in_hs ( px_hs ), .in_hb ( px_hb ), .in_vb ( px_vb ),
+        .out_active ( active ), .out_ce ( rot_ce ), .out_rgb ( rgb4 ),
+        .out_hs ( rot_hs ), .out_vs ( rot_vs ), .out_cs ( rot_cs ), .out_hb ( hb ), .out_vb (),
+        .cram0_a ( cram0_a ), .cram0_dq ( cram0_dq ), .cram0_adv_n ( cram0_adv_n ),
+        .cram0_ce_n ( cram0_ce0_n ), .cram0_oe_n ( cram0_oe_n ), .cram0_we_n ( cram0_we_n ),
+        .cram1_a ( cram1_a ), .cram1_dq ( cram1_dq ), .cram1_adv_n ( cram1_adv_n ),
+        .cram1_ce_n ( cram1_ce0_n ), .cram1_oe_n ( cram1_oe_n ), .cram1_we_n ( cram1_we_n )
+    );
+    RGB4bit_LUT u_rot_r (.COL_4BIT(rgb4[11:8]), .COL_8BIT(rot_rgb[23:16]));
+    RGB4bit_LUT u_rot_g (.COL_4BIT(rgb4[7:4]),  .COL_8BIT(rot_rgb[15:8]));
+    RGB4bit_LUT u_rot_b (.COL_4BIT(rgb4[3:0]),  .COL_8BIT(rot_rgb[7:0]));
+    assign rot_sel = active & rot_ena;
+    assign rot_de  = ~hb;
+    assign cram0_ub_n = 0;
+    assign cram0_lb_n = 0;
+    assign cram1_ub_n = 0;
+    assign cram1_lb_n = 0;
+end else begin : g_no_rotate
+    assign {rot_sel, rot_ce, rot_hs, rot_vs, rot_de} = 5'd0;
+    assign rot_cs = 1'b1;
+    assign rot_rgb = 24'd0;
+    assign cram0_a = 6'd0;
+    assign cram0_dq = {16{1'bZ}};
+    assign {cram0_adv_n, cram0_ce0_n, cram0_oe_n, cram0_we_n, cram0_ub_n, cram0_lb_n} = 6'h3F;
+    assign cram1_a = 6'd0;
+    assign cram1_dq = {16{1'bZ}};
+    assign {cram1_adv_n, cram1_ce0_n, cram1_oe_n, cram1_we_n, cram1_ub_n, cram1_lb_n} = 6'h3F;
+end endgenerate
+
+// ============================================================== ANALOGIZER
+// Analog video (RGBS, RGsB, YPbPr, Y/C, scandoubler) and SNAC controllers on the
+// cartridge port, set up by analogizer.bin.
+wire ana_pocket_blank;
+analogizer_layer #(
+    .MASTER_CLK_FREQ  ( 52_263_896 ),
+    .LINE_LENGTH      ( 288 ),
+    .NTSC_PHASE_INC   ( 40'd75305366478 ),   // 3.579545 MHz * 2^40 / 52.263896 MHz
+    .PAL_PHASE_INC    ( 40'd93273095435 ),   // 4.433619 MHz * 2^40 / 52.263896 MHz
+    .NTSC_PHASE_INC_ALT ( 40'd73428196822 ),   // the same at 53.6 MHz (native speed)
+    .PAL_PHASE_INC_ALT  ( 40'd90948053053 ),
+    .COLORBURST_RANGE ( {7'd44, 10'd217, 10'd261} ),
+    .CONFIG_SLOT_ID   ( 16'd10 ),
+    .CONFIG_ADDR      ( 8'hF7 ),
+    .N64_PADS         ( 2 )
+) u_analogizer (
+    .clk_74a ( clk_74a ), .reset_n ( reset_n ), .pll_locked ( pll_core_locked ),
+    .bridge_endian_little ( bridge_endian_little ), .bridge_addr ( bridge_addr ),
+    .bridge_rd ( bridge_rd ), .bridge_wr ( bridge_wr ), .bridge_wr_data ( bridge_wr_data ),
+    .bridge_rd_hit ( ana_bridge_hit ), .bridge_rd_data ( ana_bridge_rd_data ),
+    // core_bridge_cmd answers every data slot request itself: the router is not used
+    .slot_req ( 1'b0 ), .slot_id ( 16'd0 ), .core_slot_req (), .core_slot_ack ( 1'b1 ), .core_slot_ok ( 1'b1 ),
+    .slot_ack (), .slot_ok (),
+
+    .cont1_key_in ( cont1_key ), .cont2_key_in ( cont2_key ),
+    .cont1_key_out ( cont1_key_mix ), .cont2_key_out ( cont2_key_mix ),
+    .cont1_joy_in ( cont1_joy ), .cont2_joy_in ( cont2_joy ),
+    .cont1_joy_out ( cont1_joy_mix ), .cont2_joy_out ( cont2_joy_mix ),
+    .stick_analog ( 1'b0 ), .snac_p3_key (), .snac_p4_key (),
+
+    .clk_vid ( clk_sys ), .ce_pix ( px_ce ),
+    .r ( px_rgb[23:16] ), .g ( px_rgb[15:8] ), .b ( px_rgb[7:0] ),
+    .hs ( px_hs ), .vs ( px_vs ), .hblank ( px_hb ), .vblank ( px_vb ),
+    .pocket_blank_screen ( ana_pocket_blank ),
+
+    .video_type ( ana_video_type ),
+    .alt_clk ( native_core ),
+    .kbd_ena ( kbd_ena ), .kbd_code_new ( kbd_code_new ), .kbd_code ( kbd_code ),
+    .assign_ovr_en ( padmap_74 != 3'd0 ), .assign_ovr ( padmap_74[1:0] - 2'd1 ),
+    .rot_sel ( rot_sel ), .rot_ce ( rot_ce ), .rot_rgb ( rot_rgb ),
+    .rot_hs ( rot_hs ), .rot_vs ( rot_vs ), .rot_cs ( rot_cs ), .rot_de ( rot_de ),
+
+    .gun_game ( 1'b0 ), .gun_cal_btn ( 1'b0 ), .gun_adj_btn ( 5'd0 ),
+    .gun_active (), .gun_aim_x (), .gun_aim_y (), .gun_fire (), .gun_bomb (), .gun_coin (),
+    .gun_two (), .gun_aim2_x (), .gun_aim2_y (), .gun_fire2 (), .gun_bomb2 (),
+    .gun_sync_low (),
+
+    .cart_tran_bank2 ( cart_tran_bank2 ), .cart_tran_bank2_dir ( cart_tran_bank2_dir ),
+    .cart_tran_bank3 ( cart_tran_bank3 ), .cart_tran_bank3_dir ( cart_tran_bank3_dir ),
+    .cart_tran_bank1 ( cart_tran_bank1 ), .cart_tran_bank1_dir ( cart_tran_bank1_dir ),
+    .cart_tran_bank0 ( cart_tran_bank0 ), .cart_tran_bank0_dir ( cart_tran_bank0_dir ),
+    .cart_tran_pin30 ( cart_tran_pin30 ), .cart_tran_pin30_dir ( cart_tran_pin30_dir ),
+    .cart_pin30_pwroff_reset ( cart_pin30_pwroff_reset ),
+    .cart_tran_pin31 ( cart_tran_pin31 ), .cart_tran_pin31_dir ( cart_tran_pin31_dir )
+);
+
+// Blank the Pocket screen if analogizer.bin asks for it. Only the active picture: outside DE
+// video_mixer sends the scaler commands (screen rotation preset).
+assign video_rgb = (ana_pocket_blank && video_de) ? 24'h000000 : rgb_mix;
 /*[ANALOGIZER_HOOK_END]*/
 endmodule
 
