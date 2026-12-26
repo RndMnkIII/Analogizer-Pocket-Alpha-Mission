@@ -2,9 +2,14 @@
 
 ![Alpha Mission / ASO](docs/alphamission_banner.png)
 
-openFPGA core **RndMnkIII.alphamission_Analogizer** for the Analogue Pocket, version 1.3, with support for the Analogizer adapter by @RndMnkIII: analog video to CRT TVs and monitors, and SNAC controllers.
+openFPGA core **RndMnkIII.alphamission_Analogizer** for the Analogue Pocket, version 1.4, with support for the Analogizer adapter by @RndMnkIII: analog video to CRT TVs and monitors, and SNAC controllers.
 
 Follow core updates and news on Twitter: [@RndMnkIII](https://twitter.com/RndMnkIII). This project is a hobby, but it requires investing in arcade game boards and specific tools, so any donation is welcome: [ko-fi.com/rndmnkiii](https://ko-fi.com/rndmnkiii).
+
+## What is new in 1.4
+
+* Two players: the second pad also plays the turn of player 2.
+* The **SNAC pads** menu option is gone: players are assigned only in `analogizer.bin`.
 
 ## What is new in 1.3
 
@@ -52,7 +57,7 @@ The keyboard is a PS/2 keyboard on the Analogizer SNAC port. The buttons of each
 * **Analog rotate**: Off, 90 CW or 90 CCW. Affects the Analogizer output only.
 * **Rotated YPbPr**: 480i or 480p.
 * **Rotated filter**: Sharp (default) or Smooth.
-* **SNAC pads**: player assignment of the SNAC controllers, or as set in `analogizer.bin`.
+* The players of the SNAC controllers are assigned only in `analogizer.bin`.
 
 The DIP switches of the board are fixed.
 

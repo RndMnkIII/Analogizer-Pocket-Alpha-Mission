@@ -581,7 +581,6 @@ module core_top
     reg        ypbpr480p_74 = 1'b0;    // rotated YPbPr: 0 480i, 1 480p
     reg        smooth_74    = 1'b0;    // rotated filter: 0 sharp, 1 smooth
     reg        native_74    = 1'b0;    // game speed: 0 NTSC 59.94 Hz, 1 native 61.47 Hz
-    reg  [2:0] padmap_74    = 3'd0;    // SNAC pads: 0 as analogizer.bin, 1..4 assignment 0..3
 
     always @(posedge clk_74a) begin
         if (bridge_wr) begin
@@ -589,7 +588,6 @@ module core_top
                 32'hF5000000: anarot_74    <= bridge_wr_data[1:0];
                 32'hF5000004: ypbpr480p_74 <= bridge_wr_data[0];
                 32'hF5000008: native_74    <= bridge_wr_data[0];
-                32'hF500000C: padmap_74    <= bridge_wr_data[2:0];
                 32'hF5000010: smooth_74    <= bridge_wr_data[0];
                 default: ;
             endcase
@@ -602,7 +600,6 @@ module core_top
             32'hF5000000: begin bridge_rd_data <= {30'd0, anarot_74};    end
             32'hF5000004: begin bridge_rd_data <= {31'd0, ypbpr480p_74}; end
             32'hF5000008: begin bridge_rd_data <= {31'd0, native_74};    end
-            32'hF500000C: begin bridge_rd_data <= {29'd0, padmap_74};    end
             32'hF5000010: begin bridge_rd_data <= {31'd0, smooth_74};    end
             32'h10000000: begin bridge_rd_data <= nvm_bridge_rd_data_s; end // HiScore/NVRAM/SRAM Save
             32'hF0000000: begin bridge_rd_data <= int_bridge_rd_data;   end // Reset
@@ -1090,13 +1087,25 @@ module core_top
     //For two player "Upright" mode is needed to map START2 button to a button on PLAYER1 controls.
     
     // Player words, active low. p1_*/p2_* already carry the Pocket pads, the SNAC pads (assigned as
-    // analogizer.bin or the core menu says) and the PS/2 keyboard.
+    // analogizer.bin says) and the PS/2 keyboard.
     //In alternate two player "Upright" mode only uses PLAYER1 controls for both players.
     //For two player "Upright" mode START2 is also on L of player 1.
+    // The board is set to upright (DSW1 bit 1 = 0): it reads only the player 1 port, on both turns.
+    // The second pad (joystick and buttons) is therefore also wired to it, so that player 2 can
+    // play with it. In cocktail mode each port keeps its own pad.
+    wire upright = ~hack_dip_sw0[1];
+    wire p1u_up    = p1_up    | (upright & p2_up);
+    wire p1u_down  = p1_down  | (upright & p2_down);
+    wire p1u_left  = p1_left  | (upright & p2_left);
+    wire p1u_right = p1_right | (upright & p2_right);
+    wire p1u_btn_a = p1_btn_a | (upright & p2_btn_a);
+    wire p1u_btn_b = p1_btn_b | (upright & p2_btn_b);
+    wire p1u_btn_x = p1_btn_x | (upright & p2_btn_x);
+
     reg [15:0] PLAYER1;
     reg [15:0] PLAYER2;
     always @(posedge clk_sys) begin
-        PLAYER1 <= ~{2'b00, p1_up, p1_down, p1_right, p1_left, svc_sw, 4'b0000, p1_btn_x, p1_btn_b, p1_btn_a, p1_start, p1_select};
+        PLAYER1 <= ~{2'b00, p1u_up, p1u_down, p1u_right, p1u_left, svc_sw, 4'b0000, p1u_btn_x, p1u_btn_b, p1u_btn_a, p1_start, p1_select};
         PLAYER2 <= ~{2'b00, p2_up, p2_down, p2_right, p2_left, svc_sw, 4'b0000, p2_btn_x, p2_btn_b, p2_btn_a, {p2_start | p1_btn_l1}, p2_select};
     end
 
@@ -1285,7 +1294,7 @@ analogizer_layer #(
     .video_type ( ana_video_type ),
     .yc_phase_inc ( yc_phase_inc ), .yc_burst ( yc_burst ),
     .kbd_ena ( kbd_ena ), .kbd_code_new ( kbd_code_new ), .kbd_code ( kbd_code ),
-    .assign_ovr_en ( padmap_74 != 3'd0 ), .assign_ovr ( padmap_74[1:0] - 2'd1 ),
+    .assign_ovr_en ( 1'b0 ), .assign_ovr ( 2'd0 ),    // players: analogizer.bin only
     .rot_sel ( rot_sel ), .rot_ce ( rot_ce ), .rot_rgb ( rot_rgb ),
     .rot_hs ( rot_hs ), .rot_vs ( rot_vs ), .rot_cs ( rot_cs ), .rot_de ( rot_de ),
 

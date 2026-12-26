@@ -25,7 +25,7 @@ Contents:
 |---|---|
 | Video mode | One of the modes in [section 3](#3-video-modes). |
 | SNAC controller | The type of controller on the SNAC port ([section 8](#8-snac-controllers)). |
-| SNAC assignment | Which player each SNAC controller is. The core menu option **SNAC pads** can replace it. |
+| SNAC assignment | Which player each SNAC controller is. |
 | Pocket screen blanking | Turns the Pocket screen black while the analog output is used. |
 
 ## 3. Video modes
@@ -152,8 +152,8 @@ At most two players. The controller type comes from `analogizer.bin`; nothing ab
 | PS/2 keyboard, player 2 | 1 | A | S | Q | 2 / 6 |
 
 * **Pads without a third button** (NES and 2-button PC Engine) cannot use **Armor**. Use a 6-button pad, another controller type, or the keyboard with the PS/2 adapter.
-* **Two players with one pad set**: the cabinet option of the board is upright, so both players take turns on the player 1 controls. L of player 1 (PSX L1, DB15 E, PC Engine V) is also **Start 2**.
-* **Player assignment**: as set in `analogizer.bin`, or with the core menu option **SNAC pads**: 1st > P1, 1st > P2, 1>P1 2>P2, or 1>P2 2>P1.
+* **Two players**: the cabinet option of the board is upright, so the game takes turns and reads a single set of controls. The joystick and buttons of both players are wired to it: player 2 can use the second pad, and both pads work on both turns. L of player 1 (PSX L1, DB15 E, PC Engine V) is also **Start 2**.
+* **Player assignment**: only as set in `analogizer.bin`.
 * A player who is assigned a SNAC controller is played with it. A player without one keeps the Pocket controls, or the pad in the Dock.
 * **PS/2 keyboard** (the PS/2 SNAC adapter): keyboard keys and pad work at the same time. With NES or SNES, only one pad can be used, on the adapter's pass-through, as player 1.
 
